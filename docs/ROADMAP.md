@@ -46,12 +46,25 @@ Goal: End-to-end runnable monorepo with 2-stage garment scan (`FAST <3s` + `DEEP
 - [x] Outfit feedback loop (`like`, `dislike`, `save`, `wear`) persisted and driving deterministic preference re-ranking across future suggestions
 - [x] Interactive Outfit Builder (`POST /v1/outfits/build` + `OutfitBuilderScreen` in Flutter) *(Note: Flutter widget/unit tests authored in `/mobile/test/`, pending Flutter SDK execution locally or in CI)*
 
-## Phase 3 — Real ML Models, Indian Taxonomy & On-Device Fast Pass
-- [ ] Dataset loaders & license checks in `/ml` (DeepFashion2, Polyvore Outfits, DTD, MINC, plus user's Custom Indian Garment Dataset)
-- [ ] Fine-tuned OpenCLIP/SigLIP/DINOv2 backbones for garment attributes, fabric/texture classification, and ordinal quality heads
-- [ ] SAM/YOLO real garment segmentation replacing stub
-- [ ] Weights & Biases experiment tracking, ECE calibration, fairness slice evaluations (skin tone, garment region, lighting)
-- [ ] ONNX export (+ Core ML / TFLite conversion notes & benchmarks) for sub-second on-device FAST pass
+## Phase 3 — Real ML Models, Evaluation Harness & On-Device Fast Pass
+
+### Stage A (No Custom Labeled Data Required — COMPLETED)
+- [x] **3A.1 Real Commercial Embedder + `pgvector` Alignment**
+  - `HFGarmentEmbedder` (Apache 2.0 `google/siglip-base-patch16-224` default, supporting `facebook/dinov2-base`/`dinov2-small`) behind `GarmentEmbedder`, with `StubGarmentEmbedder` kept behind `EMBEDDER_BACKEND=auto|hf|stub`
+  - Upgrade `EMBEDDING_DIM` to `768` + Alembic migration `20261110_0003_phase3_embedding_dim_768.py` + `verify_pgvector_live.py` + CI Postgres `pgvector` service container test *(Note: Alembic & SQLite tests passed locally; live Postgres container test skipped locally because Docker/PostgreSQL is absent on host)*
+- [x] **3A.2 Commercial-Only License Guard & Dataset Registry**
+  - Enforce commercially-licensed backbones & datasets by default in `ml/drape_ml/datasets.py`; gate `DeepFashion2`, `Polyvore Outfits`, and `MINC` behind explicit `allow_non_commercial_research=True`
+- [x] **3A.3 Gold Set Evaluation Harness (`/ml/eval`)**
+  - `ml/eval/gold/labels.csv` (5 sample dummy rows + generated test images) + `ml/eval/run_eval.py` computing accuracy, per-class precision/recall/F1, quality MAE/RMSE, Expected Calibration Error (ECE), slice breakdown, and failure cases
+- [x] **3A.4 Outfit-Quality Evaluation**
+  - `ml/eval/gold/outfit_pairs.csv` (`good`/`bad` rated pairs) + `ml/eval/outfit_eval.py` computing ranker agreement, F1, ROC-AUC, and good-vs-bad score separation
+- [x] **3A.5 ONNX Fast-Pass Export & CPU Benchmark**
+  - `FastPassMultiHeadNet` (`ml/drape_ml/fast_pass_onnx.py`) + ONNX export (`opset=18`) + parity verification + CPU `onnxruntime` latency benchmark (`p50`/`p95`/`mean` ms) + Core ML / TFLite notes
+
+### Stage B (Deferred — Requires Custom Labeled Data in `/ml/data/custom/`)
+- [ ] Fine-tune fabric/texture classifier and ordinal quality heads from Stage A backbone
+- [ ] Weights & Biases experiment tracking, temperature-scaling calibration, and slice fairness reports
+- [ ] Gate replacement of stubs/VLM behind verified improvement on user's gold set
 
 ## Phase 4 — Personalization, Gap Analysis, Context & Shopping
 - [ ] Calibrated undertone & body shape personalization (only shipped with verified fairness/calibration report)
