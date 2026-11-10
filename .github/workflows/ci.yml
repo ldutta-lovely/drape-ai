@@ -2,13 +2,12 @@ name: DrapeAI CI
 
 on:
   push:
-    branches: [main]
   pull_request:
     branches: [main]
 
 jobs:
   ml-tests:
-    name: ML Stubs, OCR, Eval Harness & ONNX Tests
+    name: ML Embedder, Eval Harness, ONNX Quantization & VLM Bridge Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,15 +19,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e "./ml[vision,dev]"
-      - name: Run ML tests & eval smoke checks
+      - name: Run ML tests, eval harness & quantized ONNX benchmark
         run: |
           cd ml
-          pytest -v
+          pytest -v -ra
           python -m eval.run_eval --gold-dir eval/gold
           python -m eval.outfit_eval --pairs-csv eval/gold/outfit_pairs.csv
+          python -m eval.benchmark_onnx --runs 5 --output /tmp/ci_fast_pass.onnx
+          rm -f /tmp/ci_fast_pass*.onnx
 
   backend-tests:
-    name: Backend API, Privacy, Pipeline & Live pgvector Tests
+    name: Backend API, Privacy, VLM Eval & Mandatory Live pgvector Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -55,12 +56,24 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e "./ml[vision]"
           pip install -e "./backend[dev]"
-      - name: Run Alembic migrations & Backend pytest (including live pgvector)
+      - name: Run Alembic migrations & mandatory live pgvector verification (fail loudly)
+        env:
+          ENVIRONMENT: test
+          ALEMBIC_DATABASE_URL: postgresql+psycopg://drapeai:drapeai_dev_password@localhost:5432/drapeai
+          LIVE_POSTGRES_URL: postgresql+asyncpg://drapeai:drapeai_dev_password@localhost:5432/drapeai
+          REQUIRE_LIVE_PGVECTOR: "true"
+        run: |
+          cd backend
+          alembic upgrade head
+          pytest -v tests/test_pgvector_live.py -ra
+          python ../infra/scripts/verify_pgvector_live.py --stub-embedder
+      - name: Run full backend test suite & lint
         env:
           ENVIRONMENT: test
           DATABASE_URL: sqlite+aiosqlite:///./test_ci.db
           ALEMBIC_DATABASE_URL: postgresql+psycopg://drapeai:drapeai_dev_password@localhost:5432/drapeai
           LIVE_POSTGRES_URL: postgresql+asyncpg://drapeai:drapeai_dev_password@localhost:5432/drapeai
+          REQUIRE_LIVE_PGVECTOR: "true"
           TASK_EXECUTION_MODE: local_async
           STORAGE_BACKEND: local
           LLM_PROVIDER: mock
@@ -71,14 +84,14 @@ jobs:
           DEV_JWT_SECRET: ci-test-secret-do-not-use-in-prod-32chars
         run: |
           cd backend
-          alembic upgrade head
+          ruff check app tests
           pytest -v
       - name: Verify OpenAPI client generator
         run: |
           python infra/scripts/generate_openapi_client.py --check
 
   mobile-tests:
-    name: Flutter Mobile Analyze & Tests
+    name: Flutter Analyze (Strict) & Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,9 +99,9 @@ jobs:
         with:
           flutter-version: "3.24.5"
           channel: "stable"
-      - name: Flutter pub get, analyze & test
+      - name: Flutter pub get, strict analyze & test
         run: |
           cd mobile
           flutter pub get
-          flutter analyze
-          flutter test
+          flutter analyze --fatal-infos --fatal-warnings
+          flutter test --reporter expanded

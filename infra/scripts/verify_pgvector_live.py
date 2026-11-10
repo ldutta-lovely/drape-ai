@@ -26,13 +26,12 @@ def _solid_image_bytes(color: tuple[int, int, int], size: tuple[int, int] = (224
 
 
 async def run_live_pgvector_check(database_url: str, use_hf: bool = True) -> int:
-    from drape_ml.embedder import HFGarmentEmbedder
-    from drape_ml.stubs import StubGarmentEmbedder
-
     from app.core.config import Settings
     from app.db.models import Garment, User, Wardrobe
     from app.db.session import configure_engines, get_async_engine, get_async_session_factory
     from app.services.wardrobe_service import find_similar_wardrobe_garments
+    from drape_ml.embedder import HFGarmentEmbedder
+    from drape_ml.stubs import StubGarmentEmbedder
 
     cfg = Settings(database_url=database_url, environment="test")
     configure_engines(cfg)
@@ -47,7 +46,9 @@ async def run_live_pgvector_check(database_url: str, use_hf: bool = True) -> int
         )
         idx_row = res.first()
         if idx_row is None:
-            print("WARNING: ix_garments_embedding_hnsw not found; run 'alembic upgrade head' against Postgres first.")
+            raise RuntimeError(
+                "ix_garments_embedding_hnsw not found; run 'alembic upgrade head' against Postgres first."
+            )
 
     embedder = HFGarmentEmbedder(fallback_to_stub=True) if use_hf else StubGarmentEmbedder()
     anchor_img = _solid_image_bytes((32, 54, 110))

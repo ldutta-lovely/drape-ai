@@ -108,7 +108,7 @@ def generate_dart_models() -> str:
         "// GENERATED CODE - DO NOT MODIFY BY HAND.",
         "// Source: FastAPI /v1/openapi.json via infra/scripts/generate_openapi_client.py",
         "",
-        "// ignore_for_file: public_member_api_docs, sort_constructors_first",
+        "// ignore_for_file: public_member_api_docs, sort_constructors_first, camel_case_types",
         "",
     ]
 
