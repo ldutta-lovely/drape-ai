@@ -194,6 +194,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="", help="Existing server base URL (if omitted, starts ephemeral uvicorn).")
     parser.add_argument("--save-sample", default="", help="Optional path to save sample garment JPEG.")
+    parser.add_argument("--embedder", choices=["stub", "hf", "auto"], default="stub")
     args = parser.parse_args()
 
     sample_path = Path(args.save_sample) if args.save_sample else None
@@ -210,6 +211,8 @@ def main() -> int:
                 "ALLOW_DEV_AUTH": "true",
                 "AUTH_PROVIDER": "dev",
                 "LLM_PROVIDER": "mock",
+                "OCR_BACKEND": "stub",
+                "EMBEDDER_BACKEND": args.embedder,
                 "STORAGE_BACKEND": "local",
                 "LOCAL_STORAGE_DIR": str(tmp / "storage"),
                 "DATABASE_URL": f"sqlite+aiosqlite:///{(tmp / 'e2e.db').as_posix()}",

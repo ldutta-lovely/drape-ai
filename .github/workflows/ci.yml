@@ -8,25 +8,42 @@ on:
 
 jobs:
   ml-tests:
-    name: ML Stubs & Taxonomy Tests
+    name: ML Stubs, OCR, Eval Harness & ONNX Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install ML package
+      - name: Install ML package with CPU vision/ONNX
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./ml[dev]
-      - name: Run ML tests
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e "./ml[vision,dev]"
+      - name: Run ML tests & eval smoke checks
         run: |
           cd ml
           pytest -v
+          python -m eval.run_eval --gold-dir eval/gold
+          python -m eval.outfit_eval --pairs-csv eval/gold/outfit_pairs.csv
 
   backend-tests:
-    name: Backend API, Privacy & Pipeline Tests
+    name: Backend API, Privacy, Pipeline & Live pgvector Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: drapeai
+          POSTGRES_PASSWORD: drapeai_dev_password
+          POSTGRES_DB: drapeai
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U drapeai -d drapeai"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,20 +52,26 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./ml
-          pip install -e ./backend[dev]
-      - name: Run Backend pytest
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e "./ml[vision]"
+          pip install -e "./backend[dev]"
+      - name: Run Alembic migrations & Backend pytest (including live pgvector)
         env:
           ENVIRONMENT: test
           DATABASE_URL: sqlite+aiosqlite:///./test_ci.db
+          ALEMBIC_DATABASE_URL: postgresql+psycopg://drapeai:drapeai_dev_password@localhost:5432/drapeai
+          LIVE_POSTGRES_URL: postgresql+asyncpg://drapeai:drapeai_dev_password@localhost:5432/drapeai
           TASK_EXECUTION_MODE: local_async
           STORAGE_BACKEND: local
           LLM_PROVIDER: mock
+          OCR_BACKEND: stub
+          EMBEDDER_BACKEND: stub
           AUTH_PROVIDER: dev
           ALLOW_DEV_AUTH: "true"
           DEV_JWT_SECRET: ci-test-secret-do-not-use-in-prod-32chars
         run: |
           cd backend
+          alembic upgrade head
           pytest -v
       - name: Verify OpenAPI client generator
         run: |
