@@ -1,0 +1,40 @@
+# DrapeAI ML Package (`/ml`)
+
+This package defines:
+1. **Pluggable ML Interfaces** (`drape_ml.interfaces`) for segmentation, garment attributes, fabric/texture estimation, ordinal quality scoring, care-label OCR, visual embeddings, and outfit compatibility re-ranking.
+2. **Phase 1 Deterministic Stubs** (`drape_ml.stubs`) so the backend and mobile client run end-to-end before trained weights are plugged in (Phase 3).
+3. **South Asian & Global Taxonomy** (`drape_ml.taxonomy`) covering global and Indian/South Asian silhouettes and handloom textiles.
+4. **Custom Dataset Schema & Labeling Guide** (`datasets/`) for collecting and annotating Indian garments & textile quality rubrics.
+
+---
+
+## License Audit — Datasets & Pretrained Models
+
+> **CRITICAL COMPLIANCE RULE**: Datasets or weights flagged **NON-COMMERCIAL** must **never** be used to train models shipped in a commercial product without explicit commercial licensing or replacement with permissive/proprietary data.
+
+### Datasets
+| Dataset | Intended Use | License Status | Commercial Use Allowed? | Action / Mitigation |
+| :--- | :--- | :--- | :--- | :--- |
+| **DeepFashion2** | Garment detection, category & landmark pre-research | **Non-commercial research only** (custom academic agreement) | **NO — FLAGGED NON-COMMERCIAL** | Use only for internal academic benchmarking; replace with permissive or proprietary labeled data before commercial Phase 3 weights ship. |
+| **Polyvore Outfits** | Outfit compatibility research baselines | **Non-commercial / scraped e-commerce terms** | **NO — FLAGGED NON-COMMERCIAL** | Do not redistribute images or ship weights trained directly on copyrighted product photos without legal clearance; use synthetic/licensed catalog + user opt-in/custom dataset. |
+| **DTD (Describable Textures Dataset)** | Texture attribute pretraining (woven, striped, pleated, polka) | Research-oriented / Creative Commons Attribution-style academic terms (check source image copyrights) | **CAUTION — Verify source image rights** | Safe for evaluation & research probes; audit commercial suitability before shipping derived weights. |
+| **MINC (Materials in Context)** | Material recognition (cotton, silk, wool, leather) | **Non-commercial research / OpenSurfaces academic terms** | **NO — FLAGGED NON-COMMERCIAL** | Benchmark only; replace with custom fabric macro photography for production fabric classifier. |
+| **Custom Indian Garment & Quality Dataset** | Core silhouettes (`saree`, `kurta`, `lehenga`, `salwar`, `dhoti`), handlooms (`khadi`, `jamdani`, `banarasi`, `tussar`, `muslin`, `murshidabad_silk`), quality rubric | **Proprietary / First-Party** | **YES** (when collected with model/photographer releases) | See `datasets/CUSTOM_INDIAN_GARMENT_SCHEMA.md` & `datasets/labeling_guide.md`. |
+
+### Pretrained Backbones & OCR
+| Model / Library | Role | License | Commercial Use Allowed? | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **OpenCLIP (ViT-B/16, ViT-L/14)** | Garment & outfit embeddings | MIT License (code); verify specific checkpoint data card (e.g., DataComp / LAION) | **YES (code MIT)** — audit checkpoint | Prefer OpenCLIP checkpoints trained on audited/permissive corpora or Google SigLIP (Apache 2.0). |
+| **SigLIP** | Vision-language garment & fabric backbone | **Apache 2.0** | **YES** | Preferred commercially clean backbone. |
+| **DINOv2** | Self-supervised texture & weave features | **Apache 2.0** | **YES** | Strong fine-grained texture representation without text bias. |
+| **SAM 2 (Segment Anything 2)** | Garment foreground segmentation | **Apache 2.0** | **YES** | Safe for commercial pipeline; export lightweight distillation or MobileSAM for edge. |
+| **Ultralytics YOLO (AGPL-3.0)** | Fast garment bounding box detector | **AGPL-3.0** (unless commercial Ultralytics license purchased) | **CAUTION — Copyleft AGPL-3.0** | Flagged! Either obtain commercial license, isolate per AGPL terms, or use Apache-2.0 **RT-DETR / YOLOX / RF-DETR**. |
+| **PaddleOCR** | Care-label text extraction | **Apache 2.0** | **YES** | Clean commercial license for Phase 2 care-label OCR. |
+| **OOTDiffusion / IDM-VTON** | Phase 5 virtual try-on | Check repo & underlying SDXL / VITON-HD weights (**VITON-HD is Non-Commercial**) | **NO / CAUTION** | Flagged for Phase 5: requires commercial license check or commercially cleared VTON backbone before production release. |
+
+---
+
+## Roadmap in `/ml`
+- **Phase 1 (Current)**: Interfaces, taxonomy, deterministic stubs, license audit, custom dataset annotation schema.
+- **Phase 2**: PaddleOCR wrapper + regex/LLM fiber parser.
+- **Phase 3**: PyTorch training + Weights & Biases pipelines, ECE calibration, skin-tone/lighting/region slice reports, ONNX + CoreML/TFLite export scripts.
