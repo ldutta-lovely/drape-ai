@@ -129,14 +129,62 @@ def run_verification(base_url: str, sample_save_path: Path | None = None) -> int
               "(conf:", completed["deep_result"]["quality"]["confidence"], ")")
         print("   Top Outfit Recommendation:", json.dumps(completed["outfits"][0], indent=2))
 
-        # 7. Export & Delete Account cleanup
+        # 7. Phase 2: Save to wardrobe, generate outfits from owned items, feedback & builder
+        garment1_id = completed["garment_id"]
+        save1 = client.post("/v1/wardrobes/garments", headers=headers, json={"garment_id": garment1_id, "notes": "Indigo khadi kurta"})
+        save1.raise_for_status()
+
+        trousers_bytes = create_sample_garment_image_with_exif()
+        scan2 = client.post(
+            "/v1/scans",
+            headers=headers,
+            files={"primary_image": ("cream_trousers.jpg", trousers_bytes, "image/jpeg")},
+            data={"occasion": "smart_casual", "season": "summer", "notes": "linen trousers", "save_to_wardrobe": "true"},
+        )
+        scan2.raise_for_status()
+        scan2_id = scan2.json()["scan_id"]
+        garment2_id = scan2.json()["garment_id"]
+
+        for _ in range(40):
+            s2 = client.get(f"/v1/scans/{scan2_id}", headers=headers)
+            s2.raise_for_status()
+            if s2.json()["status"] == "completed":
+                break
+            time.sleep(0.1)
+
+        wardrobe_list = client.get("/v1/wardrobes/garments", headers=headers)
+        wardrobe_list.raise_for_status()
+        assert wardrobe_list.json()["total"] == 2
+
+        own_outfits = client.post(
+            "/v1/outfits/from-wardrobe",
+            headers=headers,
+            json={"anchor_garment_id": garment1_id, "occasion": "smart_casual", "season": "summer"},
+        )
+        own_outfits.raise_for_status()
+        assert own_outfits.json()["total"] >= 1
+        own_outfit_id = own_outfits.json()["items"][0]["id"]
+        print("7. Outfits from owned wardrobe generated:", own_outfits.json()["items"][0]["title"])
+
+        fb = client.post(f"/v1/outfits/{own_outfit_id}/feedback", headers=headers, json={"action": "wear"})
+        fb.raise_for_status()
+
+        built = client.post(
+            "/v1/outfits/build",
+            headers=headers,
+            json={"garment_ids": [garment1_id, garment2_id], "title": "E2E Custom Kurta Look"},
+        )
+        built.raise_for_status()
+        print("8. Custom Outfit Builder scored:", built.json()["score"], "-", built.json()["title"])
+
+        # 9. Export & Delete Account cleanup
         exp = client.get("/v1/users/me/export", headers=headers)
         exp.raise_for_status()
-        assert len(exp.json()["scans"]) == 1
+        assert len(exp.json()["scans"]) == 2
 
         deleted = client.delete("/v1/users/me", headers=headers)
         deleted.raise_for_status()
-        print("7. Account purge verified:", json.dumps(deleted.json()))
+        print("9. Account purge verified:", json.dumps(deleted.json()))
 
     print("\nALL END-TO-END CHECKS PASSED.")
     return 0
