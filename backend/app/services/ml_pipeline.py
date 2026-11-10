@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from drape_ml.interfaces import AttributePrediction, ColorPrediction
+from drape_ml.interfaces import AttributePrediction, CareLabelOCR, ColorPrediction
+from drape_ml.ocr import PaddleCareLabelOCR
 from drape_ml.stubs import StubCareLabelOCR, StubGarmentEmbedder, StubGarmentSegmenter
 
+from app.core.config import Settings
 from app.providers.llm.base import LLMFastOutput, LLMProvider
 from app.providers.storage.base import StorageBackend
 from app.schemas.common import confidence_band
@@ -14,12 +16,28 @@ from app.schemas.garment import DeepGarmentResult, FabricAnalysis, FabricBlendIt
 from app.services.care_service import build_care_guidance
 
 
+def _build_ocr_backend(settings: Settings | None) -> CareLabelOCR:
+    mode = settings.ocr_backend if settings else "auto"
+    lang = settings.ocr_lang if settings else "en"
+    if mode == "stub":
+        return StubCareLabelOCR()
+    if mode == "paddle":
+        return PaddleCareLabelOCR(lang=lang, fallback_to_stub=False)
+    return PaddleCareLabelOCR(lang=lang, fallback_to_stub=True)
+
+
 class MLPipelineOrchestrator:
-    def __init__(self, llm_provider: LLMProvider, storage: StorageBackend) -> None:
+    def __init__(
+        self,
+        llm_provider: LLMProvider,
+        storage: StorageBackend,
+        settings: Settings | None = None,
+        ocr: CareLabelOCR | None = None,
+    ) -> None:
         self.llm = llm_provider
         self.storage = storage
         self.segmenter = StubGarmentSegmenter()
-        self.ocr = StubCareLabelOCR()
+        self.ocr = ocr or _build_ocr_backend(settings)
         self.embedder = StubGarmentEmbedder()
 
     async def run_fast_pass(

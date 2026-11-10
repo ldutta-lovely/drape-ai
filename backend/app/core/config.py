@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     supabase_issuer: str = ""
     firebase_project_id: str = ""
 
-    # LLM / VLM Layer
+    # LLM / VLM Layer & OCR
     llm_provider: Literal["mock", "gemini", "claude"] = "mock"
     gemini_api_key: str = ""
     gemini_fast_model: str = "gemini-2.5-flash"
@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     claude_fast_model: str = "claude-3-5-haiku-latest"
     claude_deep_model: str = "claude-3-7-sonnet-latest"
     llm_timeout_seconds: float = 20.0
+    ocr_backend: Literal["auto", "paddle", "stub"] = "auto"
+    ocr_lang: str = "en"
 
     # Limits & Rate Limiting
     max_upload_image_bytes: int = 10 * 1024 * 1024

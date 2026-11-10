@@ -66,6 +66,7 @@ async def create_scan(
     season: str | None = Form(default=None),
     weather: str | None = Form(default=None),
     notes: str | None = Form(default=None),
+    save_to_wardrobe: bool = Form(default=False),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
@@ -100,6 +101,7 @@ async def create_scan(
         label_raw=label_raw,
         context=context,
         idempotency_key=idempotency_key,
+        save_to_wardrobe=save_to_wardrobe,
     )
 
     if not is_replay:

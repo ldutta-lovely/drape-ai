@@ -20,6 +20,7 @@ class ScanImageUrls(BaseModel):
 
 class ScanResponse(BaseModel):
     scan_id: str
+    garment_id: str | None = None
     status: Literal["pending", "fast_complete", "deep_running", "completed", "failed"]
     idempotent_replay: bool = False
     exif_stripped: bool = True

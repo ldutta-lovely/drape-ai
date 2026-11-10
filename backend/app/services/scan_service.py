@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import DrapeAIError
-from app.db.models import Garment, Outfit, Scan, User, Wardrobe
+from app.db.models import Garment, Outfit, Scan, User
 from app.db.session import get_async_session_factory
 from app.providers.llm.factory import get_llm_provider
 from app.providers.storage.base import StorageBackend
@@ -24,18 +24,9 @@ from app.schemas.scan import ScanImageUrls, ScanResponse
 from app.services.image_service import sanitize_and_strip_image
 from app.services.ml_pipeline import MLPipelineOrchestrator
 from app.services.outfit_engine import OutfitEngine, outfit_model_to_schema
+from app.services.wardrobe_service import ensure_default_wardrobe, find_similar_wardrobe_garments, load_feedback_profile
 
 logger = logging.getLogger(__name__)
-
-
-async def _ensure_default_wardrobe(session: AsyncSession, user_id: str) -> Wardrobe:
-    stmt = select(Wardrobe).where(Wardrobe.user_id == user_id, Wardrobe.is_default.is_(True)).limit(1)
-    wardrobe = (await session.execute(stmt)).scalar_one_or_none()
-    if wardrobe is None:
-        wardrobe = Wardrobe(user_id=user_id, name="My Wardrobe", is_default=True)
-        session.add(wardrobe)
-        await session.flush()
-    return wardrobe
 
 
 def build_scan_response(
@@ -64,6 +55,7 @@ def build_scan_response(
     sorted_outfits = sorted(scan.outfits or [], key=lambda o: o.score, reverse=True)
     return ScanResponse(
         scan_id=scan.id,
+        garment_id=scan.garment.id if scan.garment else None,
         status=scan.status,  # type: ignore[arg-type]
         idempotent_replay=idempotent_replay,
         exif_stripped=True,
@@ -90,6 +82,7 @@ async def create_scan_and_run_fast_pass(
     label_raw: bytes | None,
     context: dict[str, Any],
     idempotency_key: str | None,
+    save_to_wardrobe: bool = False,
 ) -> tuple[Scan, bool]:
     # 1. Check idempotency key replay
     if idempotency_key:
@@ -141,13 +134,13 @@ async def create_scan_and_run_fast_pass(
     # 4. Run FAST pass (<3s target)
     t_fast_start = time.perf_counter()
     llm_provider = get_llm_provider(settings)
-    orchestrator = MLPipelineOrchestrator(llm_provider=llm_provider, storage=storage)
+    orchestrator = MLPipelineOrchestrator(llm_provider=llm_provider, storage=storage, settings=settings)
     fast_result = await orchestrator.run_fast_pass(primary.data, primary.mime_type, context=context)
     fast_ms = round((time.perf_counter() - t_fast_start) * 1000, 1)
     total_fast_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     # 5. Persist Scan + preliminary Garment
-    wardrobe = await _ensure_default_wardrobe(session, user.id)
+    wardrobe = await ensure_default_wardrobe(session, user.id)
     scan = Scan(
         id=scan_id,
         user_id=user.id,
@@ -170,7 +163,9 @@ async def create_scan_and_run_fast_pass(
 
     garment = Garment(
         user_id=user.id,
-        wardrobe_id=wardrobe.id,
+        wardrobe_id=wardrobe.id if save_to_wardrobe else None,
+        is_in_wardrobe=save_to_wardrobe,
+        notes=str(context.get("notes")) if context.get("notes") else None,
         scan_id=scan_id,
         image_urls={"primary_key": primary_key, "macro_key": macro_key, "label_key": label_key},
         garment_type=fast_result.garment_type,
@@ -258,7 +253,7 @@ async def run_deep_scan_job(
                 await session.flush()
 
             llm_provider = get_llm_provider(cfg)
-            orchestrator = MLPipelineOrchestrator(llm_provider=llm_provider, storage=storage)
+            orchestrator = MLPipelineOrchestrator(llm_provider=llm_provider, storage=storage, settings=cfg)
             deep_result, embedding, label_data, mask_key = await orchestrator.run_deep_pass(
                 user_id=scan.user_id,
                 scan_id=scan.id,
@@ -289,9 +284,12 @@ async def run_deep_scan_job(
             garment.segmentation_mask_url = mask_key
             garment.embedding = embedding
 
-            # Fetch user's existing garments for optional wardrobe-vector similarity matching
-            wardrobe_stmt = select(Garment).where(Garment.user_id == scan.user_id, Garment.id != garment.id).limit(50)
-            wardrobe_garments = list((await session.execute(wardrobe_stmt)).scalars().all())
+            # Fetch owned wardrobe garments via vector similarity & user feedback preferences
+            similar_pairs = await find_similar_wardrobe_garments(
+                session=session, user_id=scan.user_id, anchor=garment, limit=25
+            )
+            wardrobe_garments = [g for g, _sim in similar_pairs]
+            feedback_profile = await load_feedback_profile(session, scan.user_id)
 
             # Replace any stale partial outfits on retry to guarantee idempotency
             for existing_outfit in list(scan.outfits or []):
@@ -303,6 +301,7 @@ async def run_deep_scan_job(
                 source_embedding=embedding,
                 wardrobe_garments=wardrobe_garments,
                 context=scan.context,
+                feedback_profile=feedback_profile,
             )
             for od in outfit_dicts:
                 session.add(

@@ -148,6 +148,8 @@ class Garment(Base):
     wardrobe_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("wardrobes.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    is_in_wardrobe: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     scan_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("scans.id", ondelete="CASCADE"), unique=True, nullable=True
     )

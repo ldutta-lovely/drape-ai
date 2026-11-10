@@ -1,4 +1,4 @@
-"""Outfit detail and feedback endpoints."""
+"""Outfit generation from owned wardrobe, custom builder, detail, and feedback endpoints."""
 
 from __future__ import annotations
 
@@ -10,10 +10,67 @@ from app.api.deps import enforce_read_rate_limit, get_current_user
 from app.core.exceptions import DrapeAIError
 from app.db.models import Outfit, OutfitFeedback, User
 from app.db.session import get_db_session
-from app.schemas.outfit import OutfitFeedbackRequest, OutfitFeedbackResponse, OutfitResponse
+from app.schemas.outfit import (
+    BuildOutfitRequest,
+    OutfitFeedbackRequest,
+    OutfitFeedbackResponse,
+    OutfitListResponse,
+    OutfitResponse,
+    WardrobeOutfitsRequest,
+)
 from app.services.outfit_engine import outfit_model_to_schema
+from app.services.wardrobe_service import build_custom_wardrobe_outfit, generate_outfits_from_wardrobe
 
 router = APIRouter(prefix="/outfits", tags=["outfits"])
+
+
+@router.post("/from-wardrobe", response_model=OutfitListResponse)
+async def outfits_from_wardrobe(
+    payload: WardrobeOutfitsRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> OutfitListResponse:
+    context = {
+        k: v
+        for k, v in {
+            "occasion": payload.occasion,
+            "season": payload.season,
+            "weather": payload.weather,
+        }.items()
+        if v
+    }
+    return await generate_outfits_from_wardrobe(
+        session=session,
+        user_id=user.id,
+        anchor_garment_id=payload.anchor_garment_id,
+        context=context,
+        limit=payload.limit,
+    )
+
+
+@router.post("/build", response_model=OutfitResponse, status_code=status.HTTP_201_CREATED)
+async def build_outfit(
+    payload: BuildOutfitRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> OutfitResponse:
+    context = {
+        k: v
+        for k, v in {
+            "occasion": payload.occasion,
+            "season": payload.season,
+            "weather": payload.weather,
+        }.items()
+        if v
+    }
+    outfit = await build_custom_wardrobe_outfit(
+        session=session,
+        user_id=user.id,
+        garment_ids=payload.garment_ids,
+        title=payload.title,
+        context=context,
+    )
+    return outfit_model_to_schema(outfit)
 
 
 @router.get("/{outfit_id}", response_model=OutfitResponse, dependencies=[Depends(enforce_read_rate_limit)])

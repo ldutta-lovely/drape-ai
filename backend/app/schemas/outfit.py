@@ -48,3 +48,25 @@ class OutfitFeedbackResponse(BaseModel):
     action: str
     notes: str | None
     created_at: datetime
+
+
+class WardrobeOutfitsRequest(BaseModel):
+    anchor_garment_id: str | None = None
+    occasion: str | None = Field(default=None, max_length=64)
+    season: str | None = Field(default=None, max_length=64)
+    weather: str | None = Field(default=None, max_length=120)
+    limit: int = Field(default=5, ge=1, le=12)
+
+
+class BuildOutfitRequest(BaseModel):
+    garment_ids: list[str] = Field(min_length=2, max_length=6)
+    title: str | None = Field(default=None, max_length=160)
+    occasion: str | None = Field(default=None, max_length=64)
+    season: str | None = Field(default=None, max_length=64)
+    weather: str | None = Field(default=None, max_length=120)
+
+
+class OutfitListResponse(BaseModel):
+    items: list[OutfitResponse]
+    total: int
+    feedback_applied: bool = False
