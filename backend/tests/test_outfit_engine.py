@@ -61,7 +61,7 @@ def _sample_deep_result(garment_type: str = "kurta", primary_fabric: str = "khad
 
 def test_outfit_engine_generates_5_axis_explanations() -> None:
     deep = _sample_deep_result("kurta", "khadi")
-    emb = [0.1] * 512
+    emb = [0.1] * 768
     outfits = OutfitEngine().generate_outfits(
         deep_result=deep,
         source_embedding=emb,
@@ -82,7 +82,7 @@ def test_outfit_engine_generates_5_axis_explanations() -> None:
 
 def test_outfit_engine_includes_wardrobe_vector_match_when_available() -> None:
     deep = _sample_deep_result("kurta", "khadi")
-    emb = [0.1] * 512
+    emb = [0.1] * 768
     wardrobe_trouser = Garment(
         id="garment-w-1",
         user_id="user-1",
@@ -98,7 +98,7 @@ def test_outfit_engine_includes_wardrobe_vector_match_when_available() -> None:
         quality_scores={},
         quality_confidence=0.8,
         care_guidance={},
-        embedding=[0.1] * 512,
+        embedding=[0.1] * 768,
     )
     outfits = OutfitEngine().generate_outfits(
         deep_result=deep,

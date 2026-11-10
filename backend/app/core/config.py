@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 20.0
     ocr_backend: Literal["auto", "paddle", "stub"] = "auto"
     ocr_lang: str = "en"
+    embedder_backend: Literal["auto", "hf", "stub"] = "auto"
+    embedder_model_id: str = "google/siglip-base-patch16-224"
+    allow_non_commercial_research: bool = False
 
     # Limits & Rate Limiting
     max_upload_image_bytes: int = 10 * 1024 * 1024

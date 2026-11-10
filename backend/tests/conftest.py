@@ -50,6 +50,8 @@ def test_settings(tmp_path: Path) -> Settings:
         allow_dev_auth=True,
         dev_jwt_secret="test-dev-jwt-secret-32characters!!",
         llm_provider="mock",
+        ocr_backend="stub",
+        embedder_backend="stub",
         rate_limit_scans_per_minute=20,
         rate_limit_reads_per_minute=60,
     )

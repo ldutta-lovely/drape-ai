@@ -10,12 +10,12 @@ from sqlalchemy.types import TypeDecorator
 
 
 class EmbeddingVector(TypeDecorator[list[float]]):
-    """Stores 512-d vectors using pgvector on PostgreSQL and JSON on SQLite."""
+    """Stores 768-d vectors using pgvector on PostgreSQL and JSON on SQLite."""
 
     impl = JSON
     cache_ok = True
 
-    def __init__(self, dim: int = 512) -> None:
+    def __init__(self, dim: int = 768) -> None:
         super().__init__()
         self.dim = dim
 

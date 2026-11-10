@@ -38,7 +38,7 @@ async def test_deep_pass_fuses_multi_fiber_paddle_ocr_label(tmp_path: Path) -> N
                 ]
             ]
 
-    cfg = Settings(local_storage_dir=str(tmp_path / "storage"), ocr_backend="paddle")
+    cfg = Settings(local_storage_dir=str(tmp_path / "storage"), ocr_backend="paddle", embedder_backend="stub")
     storage = LocalSignedStorageBackend(cfg)
     ocr = PaddleCareLabelOCR(fallback_to_stub=False, ocr_engine=_FakePaddleEngine())
     orchestrator = MLPipelineOrchestrator(llm_provider=MockLLMProvider(), storage=storage, settings=cfg, ocr=ocr)

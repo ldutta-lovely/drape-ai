@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from drape_ml.interfaces import AttributePrediction, CareLabelOCR, ColorPrediction
+from drape_ml.embedder import HFGarmentEmbedder
+from drape_ml.interfaces import AttributePrediction, CareLabelOCR, ColorPrediction, GarmentEmbedder
 from drape_ml.ocr import PaddleCareLabelOCR
 from drape_ml.stubs import StubCareLabelOCR, StubGarmentEmbedder, StubGarmentSegmenter
 
@@ -26,6 +27,19 @@ def _build_ocr_backend(settings: Settings | None) -> CareLabelOCR:
     return PaddleCareLabelOCR(lang=lang, fallback_to_stub=True)
 
 
+def _build_embedder_backend(settings: Settings | None) -> GarmentEmbedder:
+    mode = settings.embedder_backend if settings else "auto"
+    if mode == "stub":
+        return StubGarmentEmbedder()
+    model_id = settings.embedder_model_id if settings else "google/siglip-base-patch16-224"
+    allow_nc = settings.allow_non_commercial_research if settings else False
+    return HFGarmentEmbedder(
+        model_id=model_id,
+        fallback_to_stub=(mode != "hf"),
+        allow_non_commercial=allow_nc,
+    )
+
+
 class MLPipelineOrchestrator:
     def __init__(
         self,
@@ -33,12 +47,13 @@ class MLPipelineOrchestrator:
         storage: StorageBackend,
         settings: Settings | None = None,
         ocr: CareLabelOCR | None = None,
+        embedder: GarmentEmbedder | None = None,
     ) -> None:
         self.llm = llm_provider
         self.storage = storage
         self.segmenter = StubGarmentSegmenter()
         self.ocr = ocr or _build_ocr_backend(settings)
-        self.embedder = StubGarmentEmbedder()
+        self.embedder = embedder or _build_embedder_backend(settings)
 
     async def run_fast_pass(
         self,

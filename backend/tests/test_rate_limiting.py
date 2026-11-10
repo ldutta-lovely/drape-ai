@@ -21,6 +21,8 @@ async def test_scan_rate_limit_enforced(tmp_path: Path) -> None:
         task_execution_mode="local_async",
         storage_backend="local",
         llm_provider="mock",
+        ocr_backend="stub",
+        embedder_backend="stub",
         rate_limit_scans_per_minute=2,
         rate_limit_reads_per_minute=60,
     )

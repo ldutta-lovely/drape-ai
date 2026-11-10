@@ -168,7 +168,7 @@ class Garment(Base):
     quality_scores: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     quality_confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     care_guidance: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-    embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(512), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(768), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
