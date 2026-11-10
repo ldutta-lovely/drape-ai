@@ -34,6 +34,10 @@ def test_embedder_backend_selection_and_license_gate() -> None:
             Settings(embedder_backend="hf", embedder_model_id="openai/clip-vit-base-patch32-unaudited")
         )
 
+    # Rejects silent 384->768 padding when configuring dinov2-small against 768-d DB
+    with pytest.raises(ValueError, match="mismatches configured expected_dim"):
+        _build_embedder_backend(Settings(embedder_backend="hf", embedder_model_id="facebook/dinov2-small"))
+
 
 async def test_deep_pass_generates_768d_embedding_with_injected_embedder(tmp_path: Path) -> None:
     class _FakeHFModel:
