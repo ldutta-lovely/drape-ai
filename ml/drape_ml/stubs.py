@@ -27,7 +27,7 @@ from drape_ml.interfaces import (
     QualityPrediction,
     SegmentationResult,
 )
-from drape_ml.taxonomy import EMBEDDING_DIM, classify_cultural_category
+from drape_ml.taxonomy import EMBEDDING_DIM, GARMENT_TYPES, classify_cultural_category
 
 
 def _inspect_image_stats(image_bytes: bytes) -> dict[str, Any]:
@@ -120,20 +120,20 @@ class StubAttributeClassifier(AttributeClassifier):
         ctx = context or {}
         notes = str(ctx.get("notes", "")).lower()
 
-        if "saree" in notes:
-            garment_type = "saree"
-        elif "kurta" in notes:
-            garment_type = "kurta"
-        elif "lehenga" in notes:
-            garment_type = "lehenga"
-        elif "denim" in notes or "jeans" in notes:
-            garment_type = "jeans"
-        elif stats["aspect_ratio"] < 0.72:
-            garment_type = "kurta"
-        elif stats["aspect_ratio"] > 1.25:
-            garment_type = "saree"
-        else:
-            garment_type = "shirt"
+        garment_type: str | None = None
+        for candidate_type in GARMENT_TYPES:
+            if candidate_type.replace("_", " ") in notes or candidate_type in notes:
+                garment_type = candidate_type
+                break
+        if garment_type is None:
+            if "denim" in notes:
+                garment_type = "jeans"
+            elif stats["aspect_ratio"] < 0.72:
+                garment_type = "kurta"
+            elif stats["aspect_ratio"] > 1.25:
+                garment_type = "saree"
+            else:
+                garment_type = "shirt"
 
         pattern = "embroidered" if stats["texture_energy"] > 24 else ("block_print" if stats["color_variance"] > 42 else "solid")
         formality = str(ctx.get("occasion") or ("festive" if garment_type in {"saree", "lehenga"} else "smart_casual"))

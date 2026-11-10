@@ -15,6 +15,7 @@ from drape_ml.interfaces import (
     QualityPrediction,
     SegmentationResult,
 )
+from drape_ml.ocr import PaddleCareLabelOCR, parse_care_label_text
 from drape_ml.stubs import (
     StubAttributeClassifier,
     StubCareLabelOCR,
@@ -50,6 +51,7 @@ __all__ = [
     "GarmentSegmenter",
     "OutfitCompatibilityRanker",
     "PATTERNS",
+    "PaddleCareLabelOCR",
     "QUALITY_DIMENSIONS",
     "QualityAssessor",
     "QualityPrediction",
@@ -64,4 +66,5 @@ __all__ = [
     "StubGarmentSegmenter",
     "StubOutfitCompatibilityRanker",
     "StubQualityAssessor",
+    "parse_care_label_text",
 ]
