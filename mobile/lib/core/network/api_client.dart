@@ -168,6 +168,83 @@ class DrapeApiClient {
     return _decodeResponse(resp);
   }
 
+  Future<Map<String, dynamic>> listWardrobeGarments({
+    String? culturalCategory,
+    String? query,
+  }) async {
+    final uri = Uri.parse('$baseUrl/wardrobes/garments').replace(
+      queryParameters: {
+        if (culturalCategory != null && culturalCategory.isNotEmpty) 'cultural_category': culturalCategory,
+        if (query != null && query.isNotEmpty) 'q': query,
+      },
+    );
+    final resp = await _http.get(uri, headers: _authHeaders());
+    return _decodeResponse(resp);
+  }
+
+  Future<Map<String, dynamic>> saveToWardrobe({
+    required String garmentId,
+    String? notes,
+  }) async {
+    final resp = await _http.post(
+      Uri.parse('$baseUrl/wardrobes/garments'),
+      headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+      body: jsonEncode({
+        'garment_id': garmentId,
+        if (notes != null && notes.isNotEmpty) 'notes': notes,
+      }),
+    );
+    return _decodeResponse(resp);
+  }
+
+  Future<void> removeFromWardrobe(String garmentId) async {
+    final resp = await _http.delete(
+      Uri.parse('$baseUrl/wardrobes/garments/$garmentId'),
+      headers: _authHeaders(),
+    );
+    if (resp.statusCode >= 400) {
+      _decodeResponse(resp);
+    }
+  }
+
+  Future<Map<String, dynamic>> generateOutfitsFromWardrobe({
+    String? anchorGarmentId,
+    String? occasion,
+    String? season,
+    int limit = 5,
+  }) async {
+    final resp = await _http.post(
+      Uri.parse('$baseUrl/outfits/from-wardrobe'),
+      headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+      body: jsonEncode({
+        if (anchorGarmentId != null) 'anchor_garment_id': anchorGarmentId,
+        if (occasion != null && occasion.isNotEmpty) 'occasion': occasion,
+        if (season != null && season.isNotEmpty) 'season': season,
+        'limit': limit,
+      }),
+    );
+    return _decodeResponse(resp);
+  }
+
+  Future<Map<String, dynamic>> buildCustomOutfit({
+    required List<String> garmentIds,
+    String? title,
+    String? occasion,
+    String? season,
+  }) async {
+    final resp = await _http.post(
+      Uri.parse('$baseUrl/outfits/build'),
+      headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+      body: jsonEncode({
+        'garment_ids': garmentIds,
+        if (title != null && title.isNotEmpty) 'title': title,
+        if (occasion != null && occasion.isNotEmpty) 'occasion': occasion,
+        if (season != null && season.isNotEmpty) 'season': season,
+      }),
+    );
+    return _decodeResponse(resp);
+  }
+
   Future<Map<String, dynamic>> exportMyData() async {
     final resp = await _http.get(
       Uri.parse('$baseUrl/users/me/export'),

@@ -40,6 +40,7 @@ class Body_create_scan_v1_scans_post {
   final String? season;
   final String? weather;
   final String? notes;
+  final bool? saveToWardrobe;
 
   const Body_create_scan_v1_scans_post({
     required this.primaryImage,
@@ -49,6 +50,7 @@ class Body_create_scan_v1_scans_post {
     this.season,
     this.weather,
     this.notes,
+    this.saveToWardrobe,
   });
 
   factory Body_create_scan_v1_scans_post.fromJson(Map<String, dynamic> json) {
@@ -60,6 +62,33 @@ class Body_create_scan_v1_scans_post {
       season: json['season'] as String?,
       weather: json['weather'] as String?,
       notes: json['notes'] as String?,
+      saveToWardrobe: json['save_to_wardrobe'] as bool?,
+    );
+  }
+}
+
+class BuildOutfitRequest {
+  final List<String> garmentIds;
+  final String? title;
+  final String? occasion;
+  final String? season;
+  final String? weather;
+
+  const BuildOutfitRequest({
+    required this.garmentIds,
+    this.title,
+    this.occasion,
+    this.season,
+    this.weather,
+  });
+
+  factory BuildOutfitRequest.fromJson(Map<String, dynamic> json) {
+    return BuildOutfitRequest(
+      garmentIds: json['garment_ids'] == null ? const [] : (json['garment_ids'] as List<dynamic>).map((e) => e as String).toList(),
+      title: json['title'] as String?,
+      occasion: json['occasion'] as String?,
+      season: json['season'] as String?,
+      weather: json['weather'] as String?,
     );
   }
 }
@@ -557,6 +586,26 @@ class OutfitItemSuggestion {
   }
 }
 
+class OutfitListResponse {
+  final List<OutfitResponse> items;
+  final int total;
+  final bool? feedbackApplied;
+
+  const OutfitListResponse({
+    required this.items,
+    required this.total,
+    this.feedbackApplied,
+  });
+
+  factory OutfitListResponse.fromJson(Map<String, dynamic> json) {
+    return OutfitListResponse(
+      items: json['items'] == null ? const [] : (json['items'] as List<dynamic>).map((e) => OutfitResponse.fromJson(e as Map<String, dynamic>)).toList(),
+      total: (json['total'] as num).toInt(),
+      feedbackApplied: json['feedback_applied'] as bool?,
+    );
+  }
+}
+
 class OutfitResponse {
   final String id;
   final String title;
@@ -720,6 +769,26 @@ class QualityMetric {
   }
 }
 
+class SaveToWardrobeRequest {
+  final String garmentId;
+  final String? wardrobeId;
+  final String? notes;
+
+  const SaveToWardrobeRequest({
+    required this.garmentId,
+    this.wardrobeId,
+    this.notes,
+  });
+
+  factory SaveToWardrobeRequest.fromJson(Map<String, dynamic> json) {
+    return SaveToWardrobeRequest(
+      garmentId: json['garment_id'] as String,
+      wardrobeId: json['wardrobe_id'] as String?,
+      notes: json['notes'] as String?,
+    );
+  }
+}
+
 class ScanImageUrls {
   final String primary;
   final String? macro;
@@ -762,6 +831,7 @@ class ScanListResponse {
 
 class ScanResponse {
   final String scanId;
+  final String? garmentId;
   final String status;
   final bool? idempotentReplay;
   final bool? exifStripped;
@@ -777,6 +847,7 @@ class ScanResponse {
 
   const ScanResponse({
     required this.scanId,
+    this.garmentId,
     required this.status,
     this.idempotentReplay,
     this.exifStripped,
@@ -794,6 +865,7 @@ class ScanResponse {
   factory ScanResponse.fromJson(Map<String, dynamic> json) {
     return ScanResponse(
       scanId: json['scan_id'] as String,
+      garmentId: json['garment_id'] as String?,
       status: json['status'] as String,
       idempotentReplay: json['idempotent_replay'] as bool?,
       exifStripped: json['exif_stripped'] as bool?,
@@ -881,6 +953,146 @@ class ValidationError {
       type: json['type'] as String,
       input: json['input'],
       ctx: json['ctx'] as Map<String, dynamic>?,
+    );
+  }
+}
+
+class WardrobeGarmentListResponse {
+  final List<WardrobeGarmentResponse> items;
+  final int total;
+
+  const WardrobeGarmentListResponse({
+    required this.items,
+    required this.total,
+  });
+
+  factory WardrobeGarmentListResponse.fromJson(Map<String, dynamic> json) {
+    return WardrobeGarmentListResponse(
+      items: json['items'] == null ? const [] : (json['items'] as List<dynamic>).map((e) => WardrobeGarmentResponse.fromJson(e as Map<String, dynamic>)).toList(),
+      total: (json['total'] as num).toInt(),
+    );
+  }
+}
+
+class WardrobeGarmentResponse {
+  final String id;
+  final String? wardrobeId;
+  final String? scanId;
+  final bool isInWardrobe;
+  final String garmentType;
+  final String culturalCategory;
+  final List<ColorItem> colors;
+  final String pattern;
+  final String style;
+  final String formality;
+  final String season;
+  final String primaryFabric;
+  final double fabricConfidence;
+  final double qualityOverallScore;
+  final double qualityConfidence;
+  final Map<String, dynamic>? careGuidance;
+  final Map<String, dynamic>? imageUrls;
+  final String? notes;
+  final bool? isEstimated;
+  final String createdAt;
+
+  const WardrobeGarmentResponse({
+    required this.id,
+    this.wardrobeId,
+    this.scanId,
+    required this.isInWardrobe,
+    required this.garmentType,
+    required this.culturalCategory,
+    required this.colors,
+    required this.pattern,
+    required this.style,
+    required this.formality,
+    required this.season,
+    required this.primaryFabric,
+    required this.fabricConfidence,
+    required this.qualityOverallScore,
+    required this.qualityConfidence,
+    this.careGuidance,
+    this.imageUrls,
+    this.notes,
+    this.isEstimated,
+    required this.createdAt,
+  });
+
+  factory WardrobeGarmentResponse.fromJson(Map<String, dynamic> json) {
+    return WardrobeGarmentResponse(
+      id: json['id'] as String,
+      wardrobeId: json['wardrobe_id'] as String?,
+      scanId: json['scan_id'] as String?,
+      isInWardrobe: json['is_in_wardrobe'] as bool,
+      garmentType: json['garment_type'] as String,
+      culturalCategory: json['cultural_category'] as String,
+      colors: json['colors'] == null ? const [] : (json['colors'] as List<dynamic>).map((e) => ColorItem.fromJson(e as Map<String, dynamic>)).toList(),
+      pattern: json['pattern'] as String,
+      style: json['style'] as String,
+      formality: json['formality'] as String,
+      season: json['season'] as String,
+      primaryFabric: json['primary_fabric'] as String,
+      fabricConfidence: (json['fabric_confidence'] as num).toDouble(),
+      qualityOverallScore: (json['quality_overall_score'] as num).toDouble(),
+      qualityConfidence: (json['quality_confidence'] as num).toDouble(),
+      careGuidance: json['care_guidance'] as Map<String, dynamic>?,
+      imageUrls: json['image_urls'] as Map<String, dynamic>?,
+      notes: json['notes'] as String?,
+      isEstimated: json['is_estimated'] as bool?,
+      createdAt: json['created_at'] as String,
+    );
+  }
+}
+
+class WardrobeOutfitsRequest {
+  final String? anchorGarmentId;
+  final String? occasion;
+  final String? season;
+  final String? weather;
+  final int? limit;
+
+  const WardrobeOutfitsRequest({
+    this.anchorGarmentId,
+    this.occasion,
+    this.season,
+    this.weather,
+    this.limit,
+  });
+
+  factory WardrobeOutfitsRequest.fromJson(Map<String, dynamic> json) {
+    return WardrobeOutfitsRequest(
+      anchorGarmentId: json['anchor_garment_id'] as String?,
+      occasion: json['occasion'] as String?,
+      season: json['season'] as String?,
+      weather: json['weather'] as String?,
+      limit: (json['limit'] as num?)?.toInt(),
+    );
+  }
+}
+
+class WardrobeResponse {
+  final String id;
+  final String name;
+  final bool isDefault;
+  final int? garmentCount;
+  final String createdAt;
+
+  const WardrobeResponse({
+    required this.id,
+    required this.name,
+    required this.isDefault,
+    this.garmentCount,
+    required this.createdAt,
+  });
+
+  factory WardrobeResponse.fromJson(Map<String, dynamic> json) {
+    return WardrobeResponse(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      isDefault: json['is_default'] as bool,
+      garmentCount: (json['garment_count'] as num?)?.toInt(),
+      createdAt: json['created_at'] as String,
     );
   }
 }

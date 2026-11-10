@@ -194,6 +194,7 @@ class OutfitSuggestion {
 
 class ScanModel {
   final String scanId;
+  final String? garmentId;
   final String status;
   final bool exifStripped;
   final FastScanResult? fastResult;
@@ -203,6 +204,7 @@ class ScanModel {
 
   const ScanModel({
     required this.scanId,
+    this.garmentId,
     required this.status,
     required this.exifStripped,
     this.fastResult,
@@ -217,6 +219,7 @@ class ScanModel {
     final rawOutfits = json['outfits'] as List<dynamic>? ?? const [];
     return ScanModel(
       scanId: json['scan_id'] as String? ?? '',
+      garmentId: (json['garment_id'] as String?) ?? (deep?['garment_id'] as String?),
       status: json['status'] as String? ?? 'pending',
       exifStripped: json['exif_stripped'] as bool? ?? true,
       fastResult: fast != null ? FastScanResult.fromJson(fast) : null,

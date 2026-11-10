@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/confidence_badge.dart';
+import '../../wardrobe/application/wardrobe_controller.dart';
 import '../application/scan_controller.dart';
 import '../domain/scan_entities.dart';
 import 'widgets/outfit_card.dart';
@@ -12,7 +13,10 @@ class ScanResultsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(scanControllerProvider);
+    final wardrobeState = ref.watch(wardrobeControllerProvider);
     final scan = state.scan;
+    final garmentId = scan?.garmentId;
+    final isSaved = garmentId != null && wardrobeState.savedGarmentIds.contains(garmentId);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Garment Intelligence')),
@@ -26,6 +30,23 @@ class ScanResultsScreen extends ConsumerWidget {
                       padding: const EdgeInsets.all(16),
                       children: [
                         if (scan.fastResult != null) _FastSummaryCard(fast: scan.fastResult!, exifStripped: scan.exifStripped),
+                        if (garmentId != null) ...[
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(
+                            icon: Icon(isSaved ? Icons.check : Icons.checkroom),
+                            label: Text(isSaved ? 'Saved to Wardrobe' : 'Save to Wardrobe'),
+                            onPressed: (isSaved || wardrobeState.isLoading)
+                                ? null
+                                : () async {
+                                    await ref.read(wardrobeControllerProvider.notifier).saveScannedGarment(garmentId);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Added garment to your digital wardrobe')),
+                                      );
+                                    }
+                                  },
+                          ),
+                        ],
                         if (state.isDeepRunning)
                           const Card(
                             margin: EdgeInsets.only(top: 12),

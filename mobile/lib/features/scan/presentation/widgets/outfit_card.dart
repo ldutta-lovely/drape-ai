@@ -60,8 +60,9 @@ class OutfitCard extends StatelessWidget {
                 _AxisLine('Season & Weather', exp['season'] ?? ''),
               ],
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
               children: [
                 TextButton.icon(
                   icon: const Icon(Icons.thumb_up_alt_outlined, size: 18),
@@ -69,9 +70,19 @@ class OutfitCard extends StatelessWidget {
                   onPressed: () => onFeedback('like'),
                 ),
                 TextButton.icon(
+                  icon: const Icon(Icons.thumb_down_alt_outlined, size: 18),
+                  label: const Text('Dislike'),
+                  onPressed: () => onFeedback('dislike'),
+                ),
+                TextButton.icon(
                   icon: const Icon(Icons.bookmark_border, size: 18),
                   label: const Text('Save'),
                   onPressed: () => onFeedback('save'),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.checkroom_outlined, size: 18),
+                  label: const Text('Wear'),
+                  onPressed: () => onFeedback('wear'),
                 ),
               ],
             ),
