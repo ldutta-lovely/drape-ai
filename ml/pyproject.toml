@@ -18,10 +18,21 @@ ocr = [
     "paddleocr>=2.7.0",
     "paddlepaddle>=2.6.0",
 ]
+vision = [
+    "torch>=2.2.0",
+    "transformers>=4.40.0",
+    "onnx>=1.16.0",
+    "onnxruntime>=1.18.0",
+    "onnxscript>=0.1.0",
+]
 dev = [
     "pytest>=8.0.0",
 ]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["drape_ml*"]
+include = ["drape_ml*", "eval*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

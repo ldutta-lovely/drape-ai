@@ -35,6 +35,11 @@ This package defines:
 ---
 
 ## Roadmap in `/ml`
-- **Phase 1 (Current)**: Interfaces, taxonomy, deterministic stubs, license audit, custom dataset annotation schema.
-- **Phase 2**: PaddleOCR wrapper + regex/LLM fiber parser.
-- **Phase 3**: PyTorch training + Weights & Biases pipelines, ECE calibration, skin-tone/lighting/region slice reports, ONNX + CoreML/TFLite export scripts.
+- **Phase 1**: Interfaces, taxonomy, deterministic stubs, license audit, custom dataset annotation schema.
+- **Phase 2**: `PaddleCareLabelOCR` + multi-fiber regex/NLP parser (`drape_ml.ocr`).
+- **Phase 3 — Stage A (Current)**:
+  - Real `HFGarmentEmbedder` (`google/siglip-base-patch16-224` Apache 2.0 default, 768-d; `facebook/dinov2-base` / `dinov2-small` supported) with `StubGarmentEmbedder` fallback (`EMBEDDER_BACKEND=auto|hf|stub`)
+  - Commercial-only default license registry (`drape_ml.datasets`), gating `deepfashion2`, `polyvore_outfits`, `minc`, and `dtd` behind explicit `DRAPEAI_ALLOW_NON_COMMERCIAL_RESEARCH=true`
+  - Gold-set evaluation harness (`python -m eval.run_eval`) + outfit ranker alignment (`python -m eval.outfit_eval`)
+  - Fast-pass ONNX export & CPU latency benchmark (`python -m eval.benchmark_onnx`)
+- **Phase 3 — Stage B (Deferred until `/ml/data/custom/` is populated)**: Fine-tuning fabric & ordinal quality heads, W&B tracking, temperature-scaling calibration, and slice fairness gating.

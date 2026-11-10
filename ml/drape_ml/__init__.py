@@ -1,5 +1,19 @@
-"""DrapeAI ML interfaces, taxonomy, and deterministic Phase 1 stubs."""
+"""DrapeAI ML interfaces, taxonomy, real embedders, OCR, ONNX fast pass, and stubs."""
 
+from drape_ml.datasets import (
+    DEFAULT_COMMERCIAL_BACKBONE,
+    DEFAULT_COMMERCIAL_DATASET,
+    NonCommercialLicenseError,
+    get_dataset_spec,
+    validate_backbone_license,
+)
+from drape_ml.embedder import HFGarmentEmbedder
+from drape_ml.fast_pass_onnx import (
+    OnnxExportReport,
+    OnnxFastPassRunner,
+    benchmark_onnx_cpu,
+    export_fast_pass_to_onnx,
+)
 from drape_ml.interfaces import (
     AttributeClassifier,
     AttributePrediction,
@@ -26,6 +40,7 @@ from drape_ml.stubs import (
     StubQualityAssessor,
 )
 from drape_ml.taxonomy import (
+    EMBEDDING_DIM,
     FABRIC_TYPES,
     FORMALITY_LEVELS,
     GARMENT_TYPES,
@@ -42,6 +57,9 @@ __all__ = [
     "CareLabelOCR",
     "CareLabelResult",
     "ColorPrediction",
+    "DEFAULT_COMMERCIAL_BACKBONE",
+    "DEFAULT_COMMERCIAL_DATASET",
+    "EMBEDDING_DIM",
     "FABRIC_TYPES",
     "FORMALITY_LEVELS",
     "FabricClassifier",
@@ -49,6 +67,10 @@ __all__ = [
     "GARMENT_TYPES",
     "GarmentEmbedder",
     "GarmentSegmenter",
+    "HFGarmentEmbedder",
+    "NonCommercialLicenseError",
+    "OnnxExportReport",
+    "OnnxFastPassRunner",
     "OutfitCompatibilityRanker",
     "PATTERNS",
     "PaddleCareLabelOCR",
@@ -66,5 +88,9 @@ __all__ = [
     "StubGarmentSegmenter",
     "StubOutfitCompatibilityRanker",
     "StubQualityAssessor",
+    "benchmark_onnx_cpu",
+    "export_fast_pass_to_onnx",
+    "get_dataset_spec",
     "parse_care_label_text",
+    "validate_backbone_license",
 ]

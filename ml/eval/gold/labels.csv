@@ -1,0 +1,6 @@
+item_id,image_path,garment_type,cultural_category,fabric,quality_rating,lighting_condition,garment_region,monk_skin_tone_bin,notes
+gold_001,images/sample_kurta.jpg,kurta,south_asian,khadi,4.2,daylight_diffuse,gujarat,na_flat_lay,dummy indigo khadi kurta
+gold_002,images/sample_saree.jpg,saree,south_asian,banarasi,4.6,indoor_warm,banaras,mst_4_6,dummy crimson banarasi silk saree
+gold_003,images/sample_shirt.jpg,shirt,global,cotton,3.9,daylight_diffuse,global,na_flat_lay,dummy crisp cotton shirt
+gold_004,images/sample_jeans.jpg,jeans,global,denim,4.0,indoor_cool,global,na_flat_lay,dummy indigo denim jeans
+gold_005,images/sample_lehenga.jpg,lehenga,south_asian,tussar,4.4,low_light,bengal,mst_7_10,dummy marigold tussar lehenga

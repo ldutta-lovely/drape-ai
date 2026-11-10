@@ -104,7 +104,7 @@ QUALITY_DIMENSIONS: tuple[str, ...] = (
     "expected_wash_life",
 )
 
-EMBEDDING_DIM: int = 512
+EMBEDDING_DIM: int = 768
 
 
 def classify_cultural_category(garment_type: str) -> str:

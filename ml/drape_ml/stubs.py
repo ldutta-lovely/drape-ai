@@ -27,7 +27,7 @@ from drape_ml.interfaces import (
     QualityPrediction,
     SegmentationResult,
 )
-from drape_ml.taxonomy import EMBEDDING_DIM, GARMENT_TYPES, classify_cultural_category
+from drape_ml.taxonomy import EMBEDDING_DIM, FORMALITY_LEVELS, GARMENT_TYPES, classify_cultural_category
 
 
 def _inspect_image_stats(image_bytes: bytes) -> dict[str, Any]:
@@ -290,13 +290,24 @@ class StubOutfitCompatibilityRanker(OutfitCompatibilityRanker):
         context: dict[str, Any] | None = None,
     ) -> OutfitCandidateScore:
         ctx = context or {}
-        cand_formality = candidate.get("formality", "smart_casual")
-        cand_season = candidate.get("season", "all_season")
-        cand_fabric = candidate.get("fabric", "cotton")
+        cand_formality = str(candidate.get("formality", "smart_casual"))
+        cand_season = str(candidate.get("season", "all_season"))
+        cand_fabric = str(candidate.get("fabric", "cotton"))
 
-        formality_score = 0.92 if cand_formality == source_attributes.formality else 0.74
-        target_season = ctx.get("season") or source_attributes.season
-        season_score = 0.94 if cand_season in {target_season, "all_season"} or target_season == "all_season" else 0.65
+        formality_idx = {lvl: idx for idx, lvl in enumerate(FORMALITY_LEVELS)}
+        src_f = formality_idx.get(source_attributes.formality, 1)
+        cand_f = formality_idx.get(cand_formality, 1)
+        f_diff = abs(src_f - cand_f)
+        formality_score = {0: 0.94, 1: 0.80, 2: 0.60}.get(f_diff, 0.35)
+
+        target_season = str(ctx.get("season") or source_attributes.season)
+        if cand_season in {target_season, "all_season"} or target_season == "all_season":
+            season_score = 0.94
+        elif {cand_season, target_season} == {"summer", "winter"}:
+            season_score = 0.45
+        else:
+            season_score = 0.72
+
         texture_score = 0.90 if cand_fabric != source_fabric.primary_fabric else 0.78
         color_score = float(candidate.get("base_color_harmony", 0.86))
         silhouette_score = float(candidate.get("base_silhouette_fit", 0.88))

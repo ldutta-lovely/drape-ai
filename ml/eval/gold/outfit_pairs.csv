@@ -1,0 +1,9 @@
+pair_id,anchor_type,anchor_color,anchor_fabric,anchor_pattern,anchor_formality,anchor_season,candidate_type,candidate_color,candidate_fabric,candidate_formality,candidate_season,occasion,base_color_harmony,base_silhouette_fit,human_rating,notes
+pair_001,kurta,Indigo Navy,khadi,block_print,smart_casual,summer,trousers,Off-White,linen,smart_casual,summer,smart_casual,0.92,0.91,good,Breathable summer contrast
+pair_002,saree,Crimson Maroon,banarasi,brocade,festive,all_season,blouse,Antique Gold,tussar,festive,all_season,festive,0.94,0.92,good,Classic festive pairing
+pair_003,shirt,Ivory White,cotton,solid,business_formal,all_season,blazer,Midnight Charcoal,wool,business_formal,spring_autumn,business_formal,0.91,0.90,good,Sharp office tailoring
+pair_004,kurta,Marigold Gold,tussar,embroidered,festive,summer,churidar,Ivory Cream,cotton,festive,summer,festive,0.90,0.91,good,Balanced Indian festive silhouette
+pair_005,saree,Crimson Maroon,banarasi,brocade,ceremonial,winter,shorts,Neon Green,polyester,casual,summer,ceremonial,0.35,0.40,bad,Severe formality and style clash
+pair_006,shirt,Ivory White,cotton,solid,business_formal,summer,coat,Heavy Charcoal,wool,ceremonial,winter,summer,0.70,0.65,bad,Heavy winter coat in summer office context
+pair_007,jeans,Indigo Navy,denim,solid,casual,all_season,lehenga,Crimson Maroon,banarasi,ceremonial,winter,casual,0.42,0.38,bad,Incompatible silhouette and formality
+pair_008,kurta,Slate Grey,khadi,solid,casual,summer,t_shirt,Charcoal Black,polyester,casual,winter,casual,0.68,0.52,bad,Duplicate upper slot and winter synthetic mismatch
