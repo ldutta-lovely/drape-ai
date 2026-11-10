@@ -154,6 +154,8 @@ erDiagram
 - `timings_ms`: JSON recording `validation_and_strip`, `storage_upload`, `fast_pass`, `deep_pass`, `total_fast_response`.
 
 ### `garments`
+- `is_in_wardrobe`: Boolean (`false` on initial scan unless explicitly saved via `POST /v1/wardrobes/garments` or `save_to_wardrobe=true`).
+- `notes`: Optional user notes / garment label in wardrobe.
 - `embedding`: `Vector(512)` on PostgreSQL (`pgvector` HNSW cosine index `vector_cosine_ops`); serialized JSON float list on SQLite for unit tests.
 - `fabric_pred`: JSON (`primary_fabric`, `blend`, `texture_notes`, `ocr_fused`, `is_estimated`).
 - `quality_scores`: JSON (`weave_density`, `pilling`, `stitching`, `drape`, `sheen`, `wrinkle_tendency`, `durability`, `expected_wash_life`, `overall_score`, `macro_used`, `caveats`).

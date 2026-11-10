@@ -109,8 +109,14 @@ Interactive docs (dev only or enabled via config): `GET /v1/docs`
 ### Signed Private Media (Local Dev Storage Route)
 - `GET /v1/media/signed/{object_key:path}?expires=...&sig=...` — HMAC-signed private file download route used when `STORAGE_BACKEND=local` (in Docker/prod, MinIO/S3 presigned URLs are returned directly).
 
-### Phase 2–5 Planned Endpoints
-- `GET /v1/wardrobes`, `POST /v1/wardrobes/garments`, `DELETE /v1/wardrobes/garments/{id}` *(Phase 2)*
-- `POST /v1/outfits/from-wardrobe` *(Phase 2)*
+### Phase 2 Endpoints (Wardrobe, Outfits From What I Own, Builder & OCR)
+- `GET /v1/wardrobes` — List user's wardrobes (ensures default wardrobe exists).
+- `GET /v1/wardrobes/garments` — List garments owned in user's wardrobe (`is_in_wardrobe=true`), filterable by `garment_type`, `cultural_category`, `season`, `formality`, `fabric`, `q`.
+- `POST /v1/wardrobes/garments` — Save a scanned garment to the digital wardrobe (`{ "garment_id": "...", "wardrobe_id": "..." }`) and optionally update display tags/notes.
+- `DELETE /v1/wardrobes/garments/{garment_id}` — Remove a garment from the digital wardrobe (`is_in_wardrobe=false`).
+- `POST /v1/outfits/from-wardrobe` — Generate ranked outfits exclusively from garments the user owns (`is_in_wardrobe=true`), combining `pgvector` cosine similarity search, 5-axis compatibility scoring, and user `OutfitFeedback` (`like`/`dislike`/`save`/`wear`) re-ranking.
+- `POST /v1/outfits/build` — Score and save a custom user-selected combination of `garment_ids` from the wardrobe with 5-axis compatibility explanation.
+
+### Phase 4–5 Planned Endpoints
 - `GET /v1/wardrobes/gaps`, `GET /v1/shopping/recommendations` *(Phase 4)*
 - `POST /v1/try-on` *(Phase 5)*

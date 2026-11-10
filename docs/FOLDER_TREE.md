@@ -31,7 +31,8 @@ drapeai/
 │   │   ├── env.py
 │   │   ├── script.py.mako
 │   │   └── versions/
-│   │       └── 20261110_0001_initial_schema.py
+│   │       ├── 20261110_0001_initial_schema.py
+│   │       └── 20261110_0002_phase2_wardrobe_columns.py
 │   ├── app/
 │   │   ├── __init__.py
 │   │   ├── main.py
@@ -77,6 +78,7 @@ drapeai/
 │   │   │   ├── outfit_engine.py
 │   │   │   ├── style_catalog.py
 │   │   │   ├── scan_service.py
+│   │   │   ├── wardrobe_service.py
 │   │   │   └── privacy_service.py
 │   │   ├── workers/
 │   │   │   ├── celery_app.py
@@ -89,6 +91,7 @@ drapeai/
 │   │           ├── auth.py
 │   │           ├── users.py
 │   │           ├── scans.py
+│   │           ├── wardrobes.py
 │   │           └── outfits.py
 │   └── tests/
 │       ├── conftest.py
@@ -106,13 +109,15 @@ drapeai/
 │   │   ├── __init__.py
 │   │   ├── taxonomy.py
 │   │   ├── interfaces.py
+│   │   ├── ocr.py
 │   │   └── stubs.py
 │   ├── datasets/
 │   │   ├── CUSTOM_INDIAN_GARMENT_SCHEMA.md
 │   │   ├── labeling_guide.md
 │   │   └── annotation_template.csv
 │   └── tests/
-│       └── test_ml_stubs.py
+│       ├── test_ml_stubs.py
+│       └── test_care_label_ocr.py
 └── mobile/
     ├── pubspec.yaml
     ├── analysis_options.yaml
@@ -138,10 +143,17 @@ drapeai/
     │       │   ├── presentation/photo_tips_sheet.dart
     │       │   ├── presentation/scan_results_screen.dart
     │       │   └── presentation/widgets/outfit_card.dart
+    │       ├── wardrobe/
+    │       │   ├── domain/wardrobe_entities.dart
+    │       │   ├── data/wardrobe_repository.dart
+    │       │   ├── application/wardrobe_controller.dart
+    │       │   ├── presentation/wardrobe_screen.dart
+    │       │   └── presentation/outfit_builder_screen.dart
     │       └── settings/
     │           └── presentation/settings_screen.dart
     └── test/
         ├── widget_test.dart
         ├── scan_controller_test.dart
+        ├── wardrobe_controller_test.dart
         └── confidence_badge_test.dart
 ```

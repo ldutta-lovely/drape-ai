@@ -39,12 +39,12 @@ Goal: End-to-end runnable monorepo with 2-stage garment scan (`FAST <3s` + `DEEP
 
 ---
 
-## Phase 2 — Digital Wardrobe, Care-Label OCR & Vector Search
-- [ ] Real PaddleOCR integration + regex/LLM fiber percentage parser (`Cotton 80%, Viscose 20%`)
-- [ ] "Save to Wardrobe" flow + Wardrobe grid/filter UI in Flutter (`GET/POST/DELETE /v1/wardrobes/garments`)
-- [ ] "Outfits from what I own" (`POST /v1/outfits/from-wardrobe`) powered by pgvector cosine search + compatibility re-ranker
-- [ ] Outfit feedback loop (`like`, `dislike`, `save`, `wear`) persisted and incorporated into ranking weights
-- [ ] Interactive Outfit Builder screen in Flutter
+## Phase 2 — Digital Wardrobe, Care-Label OCR & Vector Search (COMPLETED)
+- [x] Real PaddleOCR integration (`ml/drape_ml/ocr.py` `PaddleCareLabelOCR`) + regex/NLP multi-fiber parser (`parse_care_label_text`) with `OCR_BACKEND=auto|paddle|stub` fallback config and 7 realistic care-label sample tests
+- [x] "Save to Wardrobe" flow + Wardrobe grid/filter UI in Flutter (`GET/POST/DELETE /v1/wardrobes/garments`, `WardrobeScreen`)
+- [x] "Outfits from what I own" (`POST /v1/outfits/from-wardrobe`) powered by `pgvector` cosine distance search (with SQLite fallback) + compatibility re-ranker
+- [x] Outfit feedback loop (`like`, `dislike`, `save`, `wear`) persisted and driving deterministic preference re-ranking across future suggestions
+- [x] Interactive Outfit Builder (`POST /v1/outfits/build` + `OutfitBuilderScreen` in Flutter) *(Note: Flutter widget/unit tests authored in `/mobile/test/`, pending Flutter SDK execution locally or in CI)*
 
 ## Phase 3 — Real ML Models, Indian Taxonomy & On-Device Fast Pass
 - [ ] Dataset loaders & license checks in `/ml` (DeepFashion2, Polyvore Outfits, DTD, MINC, plus user's Custom Indian Garment Dataset)

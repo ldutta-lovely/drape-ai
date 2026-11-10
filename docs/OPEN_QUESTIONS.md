@@ -1,8 +1,9 @@
 # DrapeAI — Open Questions, Environment Notes & Blockers
 
-## 1. Local Environment Tooling Notes (Phase 1)
-- **Docker / Docker Compose**: Not installed on the current Windows host (`docker` binary unavailable). `infra/docker-compose.yml` and `backend/Dockerfile` are authored and validated structurally, while end-to-end Phase 1 verification uses the local Python 3.12 runtime with SQLite + `local` signed storage + `local_async` background task execution.
-- **Flutter SDK**: Not installed on the current Windows host (`flutter` / `dart` unavailable). The `/mobile` Flutter clean-architecture app and `flutter_test` suite are authored completely and checked in CI (`.github/workflows/ci.yml`), but `flutter analyze` and `flutter test` require running on a machine with Flutter 3.24+ or in GitHub Actions CI.
+## 1. Local Environment Tooling Notes (Phase 1 & Phase 2)
+- **Docker / Docker Compose**: Not installed on the current Windows host (`docker` binary unavailable). `infra/docker-compose.yml` and `backend/Dockerfile` are authored and updated for Phase 2 (`OCR_BACKEND`), while end-to-end verification uses the local Python 3.12 runtime with SQLite + `local` signed storage + `local_async` background task execution.
+- **Flutter SDK**: Not installed on the current Windows host (`flutter` / `dart` unavailable). The `/mobile` Flutter clean-architecture app (including Phase 2 Wardrobe Grid & Outfit Builder screens) and `flutter_test` suite are authored completely and checked in CI (`.github/workflows/ci.yml`), but `flutter analyze` and `flutter test` require running on a machine with Flutter 3.24+ or in GitHub Actions CI.
+- **PaddleOCR / PaddlePaddle Native Runtime**: `PaddleCareLabelOCR` in `/ml/drape_ml/ocr.py` is implemented against `paddleocr` (`[ocr]` extra in `ml/pyproject.toml` and `backend/Dockerfile`). Because `paddlepaddle` + OCR weights (~500+ MB) are not installed in the lightweight local `.venv`, `OCR_BACKEND=auto` defaults cleanly to `StubCareLabelOCR` when `paddleocr` is absent, while `parse_care_label_text` and `PaddleCareLabelOCR` extraction logic are unit-tested with injected OCR engine mocks and 6+ realistic multi-fiber care-label samples.
 - **GNU Make**: Not installed natively on Windows host; `Makefile` is provided for macOS/Linux/WSL/Git Bash, alongside direct PowerShell commands documented in `README.md`.
 
 ## 2. Missing Secrets / External Services (Defaulted to Safe Dev Fallbacks)
