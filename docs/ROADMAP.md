@@ -48,18 +48,20 @@ Goal: End-to-end runnable monorepo with 2-stage garment scan (`FAST <3s` + `DEEP
 
 ## Phase 3 — Real ML Models, Evaluation Harness & On-Device Fast Pass
 
-### Stage A (No Custom Labeled Data Required — COMPLETED)
-- [x] **3A.1 Real Commercial Embedder + `pgvector` Alignment**
-  - `HFGarmentEmbedder` (Apache 2.0 `google/siglip-base-patch16-224` default, supporting `facebook/dinov2-base`/`dinov2-small`) behind `GarmentEmbedder`, with `StubGarmentEmbedder` kept behind `EMBEDDER_BACKEND=auto|hf|stub`
-  - Upgrade `EMBEDDING_DIM` to `768` + Alembic migration `20261110_0003_phase3_embedding_dim_768.py` + `verify_pgvector_live.py` + CI Postgres `pgvector` service container test *(Note: Alembic & SQLite tests passed locally; live Postgres container test skipped locally because Docker/PostgreSQL is absent on host)*
+### Stage A & Hardening Pass (No Custom Labeled Data Required — COMPLETED)
+- [x] **3A.1 Real Commercial Embedder + `pgvector` Alignment & Dimension Guard**
+  - `HFGarmentEmbedder` (native 768-d `google/siglip-base-patch16-224` or `facebook/dinov2-base`, Apache 2.0) behind `GarmentEmbedder` with strict dimension guard (`allow_dimension_mismatch=False` default, preventing silent `384->768` padding) and `StubGarmentEmbedder` fallback (`EMBEDDER_BACKEND=auto|hf|stub`)
+  - Upgrade `EMBEDDING_DIM` to `768` + Alembic migration `20261110_0003_phase3_embedding_dim_768.py` + `verify_pgvector_live.py` + mandatory live `pgvector/pgvector:pg16` CI verification (`REQUIRE_LIVE_PGVECTOR=true`)
 - [x] **3A.2 Commercial-Only License Guard & Dataset Registry**
-  - Enforce commercially-licensed backbones & datasets by default in `ml/drape_ml/datasets.py`; gate `DeepFashion2`, `Polyvore Outfits`, and `MINC` behind explicit `allow_non_commercial_research=True`
-- [x] **3A.3 Gold Set Evaluation Harness (`/ml/eval`)**
-  - `ml/eval/gold/labels.csv` (5 sample dummy rows + generated test images) + `ml/eval/run_eval.py` computing accuracy, per-class precision/recall/F1, quality MAE/RMSE, Expected Calibration Error (ECE), slice breakdown, and failure cases
-- [x] **3A.4 Outfit-Quality Evaluation**
-  - `ml/eval/gold/outfit_pairs.csv` (`good`/`bad` rated pairs) + `ml/eval/outfit_eval.py` computing ranker agreement, F1, ROC-AUC, and good-vs-bad score separation
-- [x] **3A.5 ONNX Fast-Pass Export & CPU Benchmark**
-  - `FastPassMultiHeadNet` (`ml/drape_ml/fast_pass_onnx.py`) + ONNX export (`opset=18`) + parity verification + CPU `onnxruntime` latency benchmark (`p50`/`p95`/`mean` ms) + Core ML / TFLite notes
+  - Enforce commercially-licensed backbones & datasets by default in `ml/drape_ml/datasets.py`; register `google/mobilenet_v2_1.0_224` (Apache 2.0) and gate `DeepFashion2`, `Polyvore Outfits`, `MINC`, and `DTD` behind explicit `allow_non_commercial_research=True`
+- [x] **3A.3 Gold Set Evaluation Harness + VLM Side-by-Side Mode (`/ml/eval`)**
+  - `ml/eval/gold/labels.csv` + `ml/eval/run_eval.py` + `ml/eval/vlm_baseline.py` supporting `stub`, `onnx`, `vlm`, and `--compare-vlm` side-by-side scoring with accuracy, macro-F1, ECE, quality MAE/RMSE, slices, and failure cases
+- [x] **3A.4 Non-Circular Outfit-Quality Evaluation**
+  - `ml/eval/gold/outfit_pairs.csv` (`split=tune|test`) + `ml/eval/outfit_eval.py` tuning threshold strictly on `tune` and evaluating held-out `test` independently
+- [x] **3A.5 Pretrained ONNX Fast-Pass Export, INT8 Quantization & CPU Benchmark**
+  - Replace random-init default with pretrained `google/mobilenet_v2_1.0_224`, export FP32 ONNX, quantize to static per-channel INT8 (`quantize_fast_pass_onnx`), benchmark CPU latency, and measure embedding/prediction fidelity vs FP32
+- [x] **3A.6 Strict CI Source of Truth**
+  - `.github/workflows/ci.yml` runs live `pgvector` (`REQUIRE_LIVE_PGVECTOR=true`), `flutter analyze --fatal-infos --fatal-warnings`, `flutter test --reporter expanded`, and ML eval/ONNX checks on every `push`
 
 ### Stage B (Deferred — Requires Custom Labeled Data in `/ml/data/custom/`)
 - [ ] Fine-tune fabric/texture classifier and ordinal quality heads from Stage A backbone

@@ -44,10 +44,13 @@ cd backend
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Run tests & E2E verification:
+Run tests, Phase 3 evaluations & E2E verification:
 ```powershell
-cd ml; pytest -v
-cd ..\backend; pytest -v
+cd ml; pytest -v -ra
+python -m eval.run_eval --gold-dir eval/gold --compare-vlm --vlm-provider gemini
+python -m eval.outfit_eval --pairs-csv eval/gold/outfit_pairs.csv
+python -m eval.benchmark_onnx --runs 25
+cd ..\backend; pytest -v -ra
 cd ..; python infra/scripts/verify_e2e.py
 ```
 
@@ -55,6 +58,6 @@ Run Flutter tests (requires Flutter 3.24+):
 ```bash
 cd mobile
 flutter pub get
-flutter analyze
-flutter test
+flutter analyze --fatal-infos --fatal-warnings
+flutter test --reporter expanded
 ```

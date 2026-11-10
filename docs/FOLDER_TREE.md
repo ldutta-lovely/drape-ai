@@ -101,6 +101,9 @@ drapeai/
 │       ├── test_image_privacy.py
 │       ├── test_llm_providers.py
 │       ├── test_outfit_engine.py
+│       ├── test_embedder_backend.py
+│       ├── test_eval_vlm_baseline.py
+│       ├── test_pgvector_live.py
 │       ├── test_scans_e2e.py
 │       ├── test_privacy_export_delete.py
 │       └── test_rate_limiting.py
@@ -120,6 +123,7 @@ drapeai/
 │   │   ├── __init__.py
 │   │   ├── metrics.py
 │   │   ├── run_eval.py
+│   │   ├── vlm_baseline.py
 │   │   ├── outfit_eval.py
 │   │   ├── benchmark_onnx.py
 │   │   └── gold/

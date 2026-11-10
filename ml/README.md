@@ -37,9 +37,10 @@ This package defines:
 ## Roadmap in `/ml`
 - **Phase 1**: Interfaces, taxonomy, deterministic stubs, license audit, custom dataset annotation schema.
 - **Phase 2**: `PaddleCareLabelOCR` + multi-fiber regex/NLP parser (`drape_ml.ocr`).
-- **Phase 3 — Stage A (Current)**:
-  - Real `HFGarmentEmbedder` (`google/siglip-base-patch16-224` Apache 2.0 default, 768-d; `facebook/dinov2-base` / `dinov2-small` supported) with `StubGarmentEmbedder` fallback (`EMBEDDER_BACKEND=auto|hf|stub`)
-  - Commercial-only default license registry (`drape_ml.datasets`), gating `deepfashion2`, `polyvore_outfits`, `minc`, and `dtd` behind explicit `DRAPEAI_ALLOW_NON_COMMERCIAL_RESEARCH=true`
-  - Gold-set evaluation harness (`python -m eval.run_eval`) + outfit ranker alignment (`python -m eval.outfit_eval`)
-  - Fast-pass ONNX export & CPU latency benchmark (`python -m eval.benchmark_onnx`)
+- **Phase 3 — Stage A & Hardening (Current)**:
+  - Real `HFGarmentEmbedder` (`google/siglip-base-patch16-224` or `facebook/dinov2-base` native 768-d, Apache-2.0) with strict dimension-alignment guard (`allow_dimension_mismatch=False` by default) and `StubGarmentEmbedder` fallback (`EMBEDDER_BACKEND=auto|hf|stub`)
+  - Commercial-only default license registry (`drape_ml.datasets`), registering `google/mobilenet_v2_1.0_224` (Apache-2.0) and gating `deepfashion2`, `polyvore_outfits`, `minc`, and `dtd` behind explicit `DRAPEAI_ALLOW_NON_COMMERCIAL_RESEARCH=true`
+  - Gold-set evaluation harness (`python -m eval.run_eval`) supporting `stub`, `onnx`, `vlm`, and `--compare-vlm` (real `LLMProvider` side-by-side comparison)
+  - Non-circular outfit-quality evaluation (`python -m eval.outfit_eval`) tuning threshold strictly on `tune` split and reporting `test` split independently
+  - Pretrained `google/mobilenet_v2_1.0_224` fast-pass ONNX export, static per-channel INT8 quantization, and CPU latency/accuracy-impact benchmark (`python -m eval.benchmark_onnx`)
 - **Phase 3 — Stage B (Deferred until `/ml/data/custom/` is populated)**: Fine-tuning fabric & ordinal quality heads, W&B tracking, temperature-scaling calibration, and slice fairness gating.
