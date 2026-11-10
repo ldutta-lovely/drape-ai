@@ -1,0 +1,118 @@
+"""Gemini VLM implementation of LLMProvider via REST API (key from env only)."""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+
+import httpx
+from fastapi import status
+
+from app.core.config import Settings
+from app.core.exceptions import DrapeAIError
+from app.providers.llm.base import (
+    DEEP_SYSTEM_PROMPT,
+    FAST_SYSTEM_PROMPT,
+    LLMDeepOutput,
+    LLMFastOutput,
+    LLMProvider,
+    parse_json_payload,
+)
+
+
+class GeminiLLMProvider(LLMProvider):
+    provider_name = "gemini"
+
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        if not settings.gemini_api_key:
+            raise DrapeAIError(
+                code="LLM_CONFIG_ERROR",
+                message="GEMINI_API_KEY must be set in environment when LLM_PROVIDER=gemini.",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        self.api_key = settings.gemini_api_key
+        self.fast_model = settings.gemini_fast_model
+        self.deep_model = settings.gemini_deep_model
+        self.timeout = settings.llm_timeout_seconds
+        self.transport = transport
+
+    async def _call_gemini(self, model: str, parts: list[dict[str, Any]], system_prompt: str) -> dict[str, Any]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "responseMimeType": "application/json",
+            },
+        }
+        async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+            resp = await client.post(url, params={"key": self.api_key}, json=payload)
+        if resp.status_code >= 400:
+            raise DrapeAIError(
+                code="LLM_PROVIDER_ERROR",
+                message=f"Gemini API error ({resp.status_code}): {resp.text[:300]}",
+                status_code=status.HTTP_502_BAD_GATEWAY,
+            )
+        data = resp.json()
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        return parse_json_payload(text)
+
+    @staticmethod
+    def _image_part(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
+        return {
+            "inline_data": {
+                "mime_type": mime_type,
+                "data": base64.b64encode(image_bytes).decode("ascii"),
+            }
+        }
+
+    async def analyze_fast(
+        self,
+        primary_image_bytes: bytes,
+        mime_type: str,
+        context: dict[str, Any] | None = None,
+    ) -> LLMFastOutput:
+        parts = [
+            self._image_part(primary_image_bytes, mime_type),
+            {"text": f"Context: {json.dumps(context or {})}"},
+        ]
+        parsed = await self._call_gemini(self.fast_model, parts, FAST_SYSTEM_PROMPT)
+        parsed["provider"] = self.provider_name
+        return LLMFastOutput(**parsed)
+
+    async def analyze_deep(
+        self,
+        primary_image_bytes: bytes,
+        mime_type: str,
+        macro_image_bytes: bytes | None,
+        label_image_bytes: bytes | None,
+        fast_output: LLMFastOutput,
+        ocr_data: dict[str, Any] | None,
+        context: dict[str, Any] | None = None,
+    ) -> LLMDeepOutput:
+        parts: list[dict[str, Any]] = [
+            {"text": "Primary garment image:"},
+            self._image_part(primary_image_bytes, mime_type),
+        ]
+        if macro_image_bytes:
+            parts.extend([{"text": "Macro weave close-up:"}, self._image_part(macro_image_bytes, "image/jpeg")])
+        if label_image_bytes:
+            parts.extend([{"text": "Care label photo:"}, self._image_part(label_image_bytes, "image/jpeg")])
+
+        parts.append(
+            {
+                "text": json.dumps(
+                    {
+                        "fast_output": fast_output.model_dump(),
+                        "ocr_data": ocr_data,
+                        "context": context or {},
+                        "macro_provided": macro_image_bytes is not None,
+                    }
+                )
+            }
+        )
+        parsed = await self._call_gemini(self.deep_model, parts, DEEP_SYSTEM_PROMPT)
+        parsed["provider"] = self.provider_name
+        return LLMDeepOutput(**parsed)
