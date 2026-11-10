@@ -1,0 +1,71 @@
+name: DrapeAI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ml-tests:
+    name: ML Stubs & Taxonomy Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ML package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./ml[dev]
+      - name: Run ML tests
+        run: |
+          cd ml
+          pytest -v
+
+  backend-tests:
+    name: Backend API, Privacy & Pipeline Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./ml
+          pip install -e ./backend[dev]
+      - name: Run Backend pytest
+        env:
+          ENVIRONMENT: test
+          DATABASE_URL: sqlite+aiosqlite:///./test_ci.db
+          TASK_EXECUTION_MODE: local_async
+          STORAGE_BACKEND: local
+          LLM_PROVIDER: mock
+          AUTH_PROVIDER: dev
+          ALLOW_DEV_AUTH: "true"
+          DEV_JWT_SECRET: ci-test-secret-do-not-use-in-prod-32chars
+        run: |
+          cd backend
+          pytest -v
+      - name: Verify OpenAPI client generator
+        run: |
+          python infra/scripts/generate_openapi_client.py --check
+
+  mobile-tests:
+    name: Flutter Mobile Analyze & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.5"
+          channel: "stable"
+      - name: Flutter pub get, analyze & test
+        run: |
+          cd mobile
+          flutter pub get
+          flutter analyze
+          flutter test
