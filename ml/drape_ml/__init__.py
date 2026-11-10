@@ -3,16 +3,19 @@
 from drape_ml.datasets import (
     DEFAULT_COMMERCIAL_BACKBONE,
     DEFAULT_COMMERCIAL_DATASET,
+    DEFAULT_FAST_PASS_BACKBONE,
     NonCommercialLicenseError,
     get_dataset_spec,
     validate_backbone_license,
 )
-from drape_ml.embedder import HFGarmentEmbedder
+from drape_ml.embedder import HFGarmentEmbedder, is_synthetic_solid_placeholder
 from drape_ml.fast_pass_onnx import (
     OnnxExportReport,
     OnnxFastPassRunner,
+    OnnxQuantizationReport,
     benchmark_onnx_cpu,
     export_fast_pass_to_onnx,
+    quantize_fast_pass_onnx,
 )
 from drape_ml.interfaces import (
     AttributeClassifier,
@@ -59,6 +62,7 @@ __all__ = [
     "ColorPrediction",
     "DEFAULT_COMMERCIAL_BACKBONE",
     "DEFAULT_COMMERCIAL_DATASET",
+    "DEFAULT_FAST_PASS_BACKBONE",
     "EMBEDDING_DIM",
     "FABRIC_TYPES",
     "FORMALITY_LEVELS",
@@ -71,6 +75,7 @@ __all__ = [
     "NonCommercialLicenseError",
     "OnnxExportReport",
     "OnnxFastPassRunner",
+    "OnnxQuantizationReport",
     "OutfitCompatibilityRanker",
     "PATTERNS",
     "PaddleCareLabelOCR",
@@ -91,6 +96,8 @@ __all__ = [
     "benchmark_onnx_cpu",
     "export_fast_pass_to_onnx",
     "get_dataset_spec",
+    "is_synthetic_solid_placeholder",
     "parse_care_label_text",
+    "quantize_fast_pass_onnx",
     "validate_backbone_license",
 ]

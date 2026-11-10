@@ -1,17 +1,18 @@
-"""ONNX fast-pass multi-head garment architecture, exporter, and CPU runtime wrapper."""
+"""ONNX fast-pass multi-head architecture, pretrained mobile backbone export, INT8 quantization, and CPU benchmark."""
 
 from __future__ import annotations
 
 import io
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from PIL import Image
 
-from drape_ml.datasets import validate_backbone_license
+from drape_ml.datasets import DEFAULT_FAST_PASS_BACKBONE, validate_backbone_license
 from drape_ml.interfaces import AttributePrediction, ColorPrediction
 from drape_ml.taxonomy import (
     EMBEDDING_DIM,
@@ -41,16 +42,23 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
     return exps / np.sum(exps)
 
 
+def _cosine_sim(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
+    denom = float(np.linalg.norm(vec_a) * np.linalg.norm(vec_b))
+    return float(np.dot(vec_a, vec_b) / denom) if denom > 1e-12 else 0.0
+
+
 def build_fast_pass_torch_model(
-    backbone_id: str = "fast-conv-edge-v1",
+    backbone_id: str = DEFAULT_FAST_PASS_BACKBONE,
     allow_non_commercial: bool = False,
+    head_seed: int = 42,
 ) -> Any:
-    """Build PyTorch multi-head fast-pass model using a commercially-licensed backbone."""
+    """Build PyTorch multi-head fast-pass model using a commercially-licensed pretrained mobile backbone."""
     import torch
     import torch.nn as nn
     import torch.nn.functional as F
 
     spec = validate_backbone_license(backbone_id, allow_non_commercial=allow_non_commercial)
+    torch.manual_seed(head_seed)
 
     class _DepthwiseSepBlock(nn.Module):
         def __init__(self, in_c: int, out_c: int, stride: int = 1) -> None:
@@ -93,8 +101,12 @@ def build_fast_pass_torch_model(
                 self.encoder = SiglipVisionModel.from_pretrained(hf_id)
             else:
                 self.encoder = AutoModel.from_pretrained(hf_id)
-            hidden = getattr(self.encoder.config, "hidden_size", spec.embedding_dim)
-            self.proj = nn.Identity() if hidden == out_dim else nn.Linear(hidden, out_dim)
+            hidden = (
+                getattr(self.encoder.config, "hidden_size", None)
+                or getattr(self.encoder.config, "num_features", None)
+                or spec.embedding_dim
+            )
+            self.proj = nn.Identity() if hidden == out_dim else nn.Linear(int(hidden), out_dim)
 
         def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
             out = self.encoder(pixel_values=pixel_values)
@@ -151,10 +163,25 @@ class OnnxExportReport:
     min_latency_ms: float
 
 
+@dataclass(frozen=True)
+class OnnxQuantizationReport:
+    fp32_path: str
+    quantized_path: str
+    quantization_mode: str
+    fp32_size_mb: float
+    quantized_size_mb: float
+    size_reduction_pct: float
+    mean_embedding_cosine: float
+    min_embedding_cosine: float
+    garment_top1_agreement: float
+    fabric_top1_agreement: float
+    max_abs_logit_diff: float
+
+
 def export_fast_pass_to_onnx(
     output_path: Path,
     *,
-    backbone_id: str = "fast-conv-edge-v1",
+    backbone_id: str = DEFAULT_FAST_PASS_BACKBONE,
     allow_non_commercial: bool = False,
     opset_version: int = 18,
     image_size: int = 224,
@@ -189,10 +216,132 @@ def export_fast_pass_to_onnx(
     return output_path, max_diff
 
 
+def _build_calibration_batches(
+    calibration_images: list[bytes] | None,
+    *,
+    image_size: int = 224,
+    num_synthetic: int = 12,
+) -> list[np.ndarray]:
+    batches: list[np.ndarray] = []
+    if calibration_images:
+        for img_bytes in calibration_images:
+            batches.append(_preprocess_image_nchw(img_bytes, image_size=image_size))
+    rng = np.random.default_rng(7)
+    base_len = len(batches)
+    for idx in range(num_synthetic):
+        if base_len > 0:
+            perturbed = batches[idx % base_len] + rng.normal(0.0, 0.30, size=(1, 3, image_size, image_size)).astype(
+                np.float32
+            )
+            batches.append(np.clip(perturbed, -2.5, 2.5))
+        else:
+            batches.append(
+                np.clip(rng.normal(0.0, 0.9, size=(1, 3, image_size, image_size)).astype(np.float32), -2.5, 2.5)
+            )
+    return batches
+
+
+def quantize_fast_pass_onnx(
+    fp32_onnx_path: Path,
+    quantized_output_path: Path,
+    *,
+    mode: Literal["static_per_channel", "dynamic"] = "static_per_channel",
+    calibration_images: list[bytes] | None = None,
+    image_size: int = 224,
+) -> OnnxQuantizationReport:
+    """Quantize FP32 fast-pass ONNX graph to INT8 and measure fidelity vs FP32."""
+    import onnxruntime as ort
+    from onnxruntime.quantization import (
+        CalibrationDataReader,
+        QuantFormat,
+        QuantType,
+        quant_pre_process,
+        quantize_dynamic,
+        quantize_static,
+    )
+
+    quantized_output_path.parent.mkdir(parents=True, exist_ok=True)
+    batches = _build_calibration_batches(calibration_images, image_size=image_size)
+
+    class _ArrayCalibrationReader(CalibrationDataReader):
+        def __init__(self, arrays: list[np.ndarray]) -> None:
+            self._arrays = arrays
+            self._idx = 0
+
+        def get_next(self) -> dict[str, np.ndarray] | None:
+            if self._idx >= len(self._arrays):
+                return None
+            arr = self._arrays[self._idx]
+            self._idx += 1
+            return {"pixel_values": arr}
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        prep_path = Path(tmpdir) / "preprocessed.onnx"
+        quant_pre_process(str(fp32_onnx_path), str(prep_path), skip_symbolic_shape=True)
+        model_for_quant = prep_path if prep_path.is_file() else fp32_onnx_path
+
+        if mode == "dynamic":
+            quantize_dynamic(
+                str(model_for_quant),
+                str(quantized_output_path),
+                weight_type=QuantType.QInt8,
+                op_types_to_quantize=["MatMul", "Gemm"],
+            )
+        else:
+            quantize_static(
+                str(model_for_quant),
+                str(quantized_output_path),
+                _ArrayCalibrationReader(batches),
+                quant_format=QuantFormat.QDQ,
+                activation_type=QuantType.QUInt8,
+                weight_type=QuantType.QInt8,
+                per_channel=True,
+            )
+
+    eval_batches = batches[: max(5, min(len(batches), 12))]
+    fp32_sess = ort.InferenceSession(str(fp32_onnx_path), providers=["CPUExecutionProvider"])
+    int8_sess = ort.InferenceSession(str(quantized_output_path), providers=["CPUExecutionProvider"])
+
+    cos_vals: list[float] = []
+    g_agree = 0
+    f_agree = 0
+    max_logit_diff = 0.0
+    for batch in eval_batches:
+        fp_outs = fp32_sess.run(None, {"pixel_values": batch})
+        q_outs = int8_sess.run(None, {"pixel_values": batch})
+        cos_vals.append(_cosine_sim(fp_outs[5][0], q_outs[5][0]))
+        if int(np.argmax(fp_outs[0][0])) == int(np.argmax(q_outs[0][0])):
+            g_agree += 1
+        if int(np.argmax(fp_outs[4][0])) == int(np.argmax(q_outs[4][0])):
+            f_agree += 1
+        max_logit_diff = max(
+            max_logit_diff,
+            *(float(np.max(np.abs(a - b))) for a, b in zip(fp_outs[:5], q_outs[:5], strict=True)),
+        )
+
+    fp_mb = fp32_onnx_path.stat().st_size / (1024 * 1024)
+    q_mb = quantized_output_path.stat().st_size / (1024 * 1024)
+    reduction_pct = ((fp_mb - q_mb) / fp_mb * 100.0) if fp_mb > 0 else 0.0
+
+    return OnnxQuantizationReport(
+        fp32_path=str(fp32_onnx_path),
+        quantized_path=str(quantized_output_path),
+        quantization_mode=mode,
+        fp32_size_mb=round(fp_mb, 3),
+        quantized_size_mb=round(q_mb, 3),
+        size_reduction_pct=round(reduction_pct, 2),
+        mean_embedding_cosine=round(float(np.mean(cos_vals)), 4),
+        min_embedding_cosine=round(float(np.min(cos_vals)), 4),
+        garment_top1_agreement=round(g_agree / len(eval_batches), 4),
+        fabric_top1_agreement=round(f_agree / len(eval_batches), 4),
+        max_abs_logit_diff=round(max_logit_diff, 5),
+    )
+
+
 def benchmark_onnx_cpu(
     onnx_path: Path,
     *,
-    backbone_id: str = "fast-conv-edge-v1",
+    backbone_id: str = DEFAULT_FAST_PASS_BACKBONE,
     opset_version: int = 18,
     max_abs_parity_diff: float = 0.0,
     warmup_runs: int = 5,

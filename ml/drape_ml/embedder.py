@@ -1,4 +1,4 @@
-"""Hugging Face SigLIP / DINOv2 garment embedder with license check and stub fallback."""
+"""Hugging Face SigLIP / DINOv2 garment embedder with license check, dim guard, and stub fallback."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import logging
 import math
 from typing import Any
 
+import numpy as np
 from PIL import Image
 
 from drape_ml.datasets import DEFAULT_COMMERCIAL_BACKBONE, validate_backbone_license
@@ -17,7 +18,29 @@ from drape_ml.taxonomy import EMBEDDING_DIM
 logger = logging.getLogger(__name__)
 
 
-def _l2_normalize(vec: list[float], target_dim: int = EMBEDDING_DIM) -> list[float]:
+def is_synthetic_solid_placeholder(image_bytes: bytes, *, std_threshold: float = 3.0) -> bool:
+    """Return True when the central crop has near-zero pixel texture (e.g. solid dummy card)."""
+    with Image.open(io.BytesIO(image_bytes)) as img:
+        rgb = img.convert("RGB")
+        w, h = rgb.size
+        box = (int(w * 0.30), int(h * 0.30), max(int(w * 0.30) + 1, int(w * 0.70)), max(int(h * 0.30) + 1, int(h * 0.70)))
+        crop = rgb.crop(box) if w >= 16 and h >= 16 else rgb
+        std_rgb = np.asarray(crop, dtype=np.float32).std(axis=(0, 1))
+    return float(std_rgb.mean()) < std_threshold
+
+
+def _l2_normalize(
+    vec: list[float],
+    target_dim: int = EMBEDDING_DIM,
+    *,
+    allow_dimension_mismatch: bool = False,
+) -> list[float]:
+    if len(vec) != target_dim and not allow_dimension_mismatch:
+        raise ValueError(
+            f"Embedding dimension mismatch: got {len(vec)}-d vector, expected {target_dim}-d. "
+            "Use a native 768-d backbone ('facebook/dinov2-base' or 'google/siglip-base-patch16-224'), "
+            "align DB vector dimension, or pass allow_dimension_mismatch=True explicitly."
+        )
     if len(vec) < target_dim:
         vec = [*vec, *([0.0] * (target_dim - len(vec)))]
     elif len(vec) > target_dim:
@@ -33,6 +56,8 @@ class HFGarmentEmbedder(GarmentEmbedder):
         self,
         model_id: str = DEFAULT_COMMERCIAL_BACKBONE,
         *,
+        expected_dim: int = EMBEDDING_DIM,
+        allow_dimension_mismatch: bool = False,
         fallback_to_stub: bool = True,
         allow_non_commercial: bool = False,
         device: str = "cpu",
@@ -40,6 +65,22 @@ class HFGarmentEmbedder(GarmentEmbedder):
         model: Any | None = None,
     ) -> None:
         self.backbone_spec = validate_backbone_license(model_id, allow_non_commercial=allow_non_commercial)
+        self.expected_dim = expected_dim
+        self.allow_dimension_mismatch = allow_dimension_mismatch
+        if (
+            self.backbone_spec.family != "custom"
+            and self.backbone_spec.embedding_dim != self.expected_dim
+            and not self.allow_dimension_mismatch
+        ):
+            raise ValueError(
+                f"Embedder backbone '{model_id}' natively outputs {self.backbone_spec.embedding_dim}-d embeddings, "
+                f"which mismatches configured expected_dim={self.expected_dim}. "
+                "Zero-padding preserves intra-model cosine similarity but breaks cross-model comparability "
+                "and wastes pgvector HNSW index dimensions. Use a native 768-d backbone ('facebook/dinov2-base' or "
+                "'google/siglip-base-patch16-224'), reduce DB vector dimension to match, or pass "
+                "allow_dimension_mismatch=True explicitly."
+            )
+
         self.model_id = model_id
         self.fallback_to_stub = fallback_to_stub
         self.device = device
@@ -83,15 +124,19 @@ class HFGarmentEmbedder(GarmentEmbedder):
             if hasattr(outputs, "pooler_output") and outputs.pooler_output is not None:
                 tensor = outputs.pooler_output[0]
             elif hasattr(outputs, "last_hidden_state"):
-                # DINOv2 CLS token (index 0) or mean pool
                 tensor = outputs.last_hidden_state[0, 0]
             else:
                 raise RuntimeError(f"Unsupported model output structure from {self.model_id}")
 
             raw_vec = [float(x) for x in tensor.detach().cpu().tolist()]
-            return _l2_normalize(raw_vec, target_dim=EMBEDDING_DIM)
         except Exception as exc:
             if self.fallback_to_stub:
                 logger.warning("HFGarmentEmbedder (%s) unavailable (%s); falling back to StubGarmentEmbedder", self.model_id, exc)
                 return self._stub.embed(image_bytes, attributes=attributes)
             raise RuntimeError(f"HFGarmentEmbedder failed for {self.model_id}: {exc}") from exc
+
+        return _l2_normalize(
+            raw_vec,
+            target_dim=self.expected_dim,
+            allow_dimension_mismatch=self.allow_dimension_mismatch,
+        )

@@ -54,7 +54,15 @@ BACKBONE_REGISTRY: dict[str, BackboneSpec] = {
         license_spdx="Apache-2.0",
         commercial_allowed=True,
         embedding_dim=384,
-        notes="Lightweight Apache-2.0 DINOv2 backbone for edge/ONNX fast pass.",
+        notes="Lightweight Apache-2.0 DINOv2 (384-d). Requires matching 384-d vector index or explicit allow_dimension_mismatch=True.",
+    ),
+    "google/mobilenet_v2_1.0_224": BackboneSpec(
+        model_id="google/mobilenet_v2_1.0_224",
+        family="mobilenet_v2",
+        license_spdx="Apache-2.0",
+        commercial_allowed=True,
+        embedding_dim=1280,
+        notes="Pretrained ImageNet-1k mobile CNN backbone (2.22M backbone params) for quantized ONNX CPU/edge fast pass.",
     ),
     "fast-conv-edge-v1": BackboneSpec(
         model_id="fast-conv-edge-v1",
@@ -62,7 +70,7 @@ BACKBONE_REGISTRY: dict[str, BackboneSpec] = {
         license_spdx="MIT",
         commercial_allowed=True,
         embedding_dim=768,
-        notes="First-party lightweight multi-head CNN fast-pass architecture.",
+        notes="Legacy random-init lightweight CNN architecture (untrained before Stage B).",
     ),
 }
 
@@ -112,6 +120,7 @@ DATASET_REGISTRY: dict[str, DatasetSpec] = {
 }
 
 DEFAULT_COMMERCIAL_BACKBONE = "google/siglip-base-patch16-224"
+DEFAULT_FAST_PASS_BACKBONE = "google/mobilenet_v2_1.0_224"
 DEFAULT_COMMERCIAL_DATASET = "custom_indian_garments"
 
 

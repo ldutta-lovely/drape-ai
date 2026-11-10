@@ -155,7 +155,7 @@ def compute_outfit_ranker_metrics(
     mean_bad = round(sum(neg_scores) / len(neg_scores), 4) if neg_scores else 0.0
 
     return {
-        "threshold": threshold,
+        "threshold": round(float(threshold), 4),
         "agreement_accuracy": round(agree / len(y_true_bin), 4),
         "precision_good": round(precision, 4),
         "recall_good": round(recall, 4),
@@ -166,3 +166,36 @@ def compute_outfit_ranker_metrics(
         "score_separation": round(mean_good - mean_bad, 4),
         "total": len(y_true_bin),
     }
+
+
+def select_threshold_on_tune(y_true_bin: list[int], scores: list[float]) -> float:
+    """Choose classification threshold strictly from tune labels & scores.
+
+    Evaluates midpoints between adjacent sorted tune scores and picks the cutoff
+    that maximizes (agreement_accuracy, f1_good), preferring the center of any
+    maximally-scoring plateau so margin between good and bad classes is balanced.
+    """
+    if not y_true_bin or len(y_true_bin) != len(scores):
+        raise ValueError("Tune labels and scores must be non-empty and equal length.")
+
+    unique_sorted = sorted(set(float(s) for s in scores))
+    if len(unique_sorted) == 1:
+        return round(unique_sorted[0], 4)
+
+    candidates: list[float] = [max(0.0, unique_sorted[0] - 0.01)]
+    for i in range(len(unique_sorted) - 1):
+        candidates.append((unique_sorted[i] + unique_sorted[i + 1]) / 2.0)
+    candidates.append(min(1.0, unique_sorted[-1] + 0.01))
+
+    scored: list[tuple[float, float, float]] = []
+    for cand in candidates:
+        metrics = compute_outfit_ranker_metrics(y_true_bin, scores, threshold=cand)
+        scored.append((float(metrics["agreement_accuracy"]), float(metrics["f1_good"]), cand))
+
+    best_acc = max(item[0] for item in scored)
+    top_acc = [item for item in scored if item[0] == best_acc]
+    best_f1 = max(item[1] for item in top_acc)
+    top_thresholds = [item[2] for item in top_acc if item[1] == best_f1]
+    # Midpoint of optimal plateau maximizes margin robustness.
+    chosen = (min(top_thresholds) + max(top_thresholds)) / 2.0
+    return round(float(chosen), 4)
