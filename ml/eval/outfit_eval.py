@@ -9,7 +9,13 @@ import random
 from pathlib import Path
 from typing import Any
 
-from drape_ml.interfaces import AttributePrediction, ColorPrediction, FabricPrediction
+from drape_ml.interfaces import (
+    AttributePrediction,
+    ColorPrediction,
+    FabricPrediction,
+    OutfitCompatibilityRanker,
+)
+from drape_ml.ranker import LearnedOutfitCompatibilityRanker
 from drape_ml.stubs import StubOutfitCompatibilityRanker
 from drape_ml.taxonomy import classify_cultural_category
 
@@ -27,7 +33,7 @@ def _parse_rating(raw: str) -> int:
     raise ValueError(f"Unsupported human_rating '{raw}'. Expected 'good'/'bad' or '1'/'0'.")
 
 
-def _score_row(ranker: StubOutfitCompatibilityRanker, row: dict[str, str]) -> tuple[int, float]:
+def _score_row(ranker: OutfitCompatibilityRanker, row: dict[str, str]) -> tuple[int, float]:
     label = _parse_rating(row["human_rating"])
     anchor_type = row["anchor_type"].strip().lower()
     attrs = AttributePrediction(
@@ -49,6 +55,7 @@ def _score_row(ranker: StubOutfitCompatibilityRanker, row: dict[str, str]) -> tu
     cand = {
         "id": row["pair_id"],
         "garment_type": row["candidate_type"].strip().lower(),
+        "color": row.get("candidate_color", ""),
         "formality": row["candidate_formality"].strip().lower(),
         "season": row["candidate_season"].strip().lower(),
         "fabric": row["candidate_fabric"].strip().lower(),
@@ -123,6 +130,8 @@ def _build_split_result(
 def evaluate_outfit_pairs(
     pairs_csv: Path = DEFAULT_PAIRS_CSV,
     *,
+    backend: str = "stub",
+    ranker_path: Path | None = None,
     fixed_threshold: float | None = None,
     tune_ratio: float = 0.5,
     seed: int = 42,
@@ -135,7 +144,12 @@ def evaluate_outfit_pairs(
         rows = list(csv.DictReader(fh))
 
     tune_rows, test_rows, split_source = _split_tune_test(rows, tune_ratio=tune_ratio, seed=seed)
-    ranker = StubOutfitCompatibilityRanker()
+    if backend == "learned":
+        ranker: OutfitCompatibilityRanker = LearnedOutfitCompatibilityRanker(artifact_path=ranker_path)
+    elif backend == "stub":
+        ranker = StubOutfitCompatibilityRanker()
+    else:
+        raise ValueError(f"Unsupported ranker backend '{backend}'. Expected 'stub' or 'learned'.")
 
     tune_scored = [_score_row(ranker, r) for r in tune_rows]
     tune_y = [pair[0] for pair in tune_scored]
@@ -154,6 +168,7 @@ def evaluate_outfit_pairs(
 
     return {
         "pairs_csv": str(pairs_csv),
+        "backend": backend,
         "split_source": split_source,
         "selection_method": selection_method,
         "threshold_selected_on_tune": selected_threshold,
@@ -165,6 +180,8 @@ def evaluate_outfit_pairs(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate outfit ranker using separate tune and test splits.")
     parser.add_argument("--pairs-csv", type=Path, default=DEFAULT_PAIRS_CSV)
+    parser.add_argument("--backend", choices=["stub", "learned"], default="stub")
+    parser.add_argument("--ranker-path", type=Path, default=None)
     parser.add_argument(
         "--fixed-threshold",
         type=float,
@@ -178,6 +195,8 @@ def main() -> int:
 
     report = evaluate_outfit_pairs(
         args.pairs_csv,
+        backend=args.backend,
+        ranker_path=args.ranker_path,
         fixed_threshold=args.fixed_threshold,
         tune_ratio=args.tune_ratio,
         seed=args.seed,

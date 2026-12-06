@@ -1,9 +1,11 @@
 """DrapeAI ML interfaces, taxonomy, real embedders, OCR, ONNX fast pass, and stubs."""
 
+from drape_ml.color import extract_dominant_colors, nearest_fashion_color_name
 from drape_ml.datasets import (
     DEFAULT_COMMERCIAL_BACKBONE,
     DEFAULT_COMMERCIAL_DATASET,
     DEFAULT_FAST_PASS_BACKBONE,
+    DEFAULT_SEGMENTER_BACKBONE,
     NonCommercialLicenseError,
     get_dataset_spec,
     validate_backbone_license,
@@ -15,6 +17,7 @@ from drape_ml.fast_pass_onnx import (
     OnnxQuantizationReport,
     benchmark_onnx_cpu,
     export_fast_pass_to_onnx,
+    load_fast_pass_checkpoint,
     quantize_fast_pass_onnx,
 )
 from drape_ml.interfaces import (
@@ -33,6 +36,25 @@ from drape_ml.interfaces import (
     SegmentationResult,
 )
 from drape_ml.ocr import PaddleCareLabelOCR, parse_care_label_text
+from drape_ml.quality_gate import InputQualityReport, assess_input_quality
+from drape_ml.quality_model import (
+    DualViewFabricClassifier,
+    DualViewInferenceEngine,
+    DualViewQualityAssessor,
+    build_dual_view_torch_model,
+    export_dual_view_to_onnx,
+    load_dual_view_checkpoint,
+)
+from drape_ml.ranker import (
+    FEATURE_NAMES,
+    LearnedOutfitCompatibilityRanker,
+    extract_outfit_pair_features,
+)
+from drape_ml.segmentation import (
+    HFGarmentSegmenter,
+    SalientGarmentSegmenter,
+    apply_foreground_mask,
+)
 from drape_ml.stubs import (
     StubAttributeClassifier,
     StubCareLabelOCR,
@@ -55,36 +77,45 @@ from drape_ml.taxonomy import (
 )
 
 __all__ = [
+    "DEFAULT_COMMERCIAL_BACKBONE",
+    "DEFAULT_COMMERCIAL_DATASET",
+    "DEFAULT_FAST_PASS_BACKBONE",
+    "DEFAULT_SEGMENTER_BACKBONE",
+    "EMBEDDING_DIM",
+    "FABRIC_TYPES",
+    "FEATURE_NAMES",
+    "FORMALITY_LEVELS",
+    "GARMENT_TYPES",
+    "PATTERNS",
+    "QUALITY_DIMENSIONS",
+    "SEASONS",
+    "SOUTH_ASIAN_GARMENTS",
+    "SOUTH_ASIAN_TEXTILES",
     "AttributeClassifier",
     "AttributePrediction",
     "CareLabelOCR",
     "CareLabelResult",
     "ColorPrediction",
-    "DEFAULT_COMMERCIAL_BACKBONE",
-    "DEFAULT_COMMERCIAL_DATASET",
-    "DEFAULT_FAST_PASS_BACKBONE",
-    "EMBEDDING_DIM",
-    "FABRIC_TYPES",
-    "FORMALITY_LEVELS",
+    "DualViewFabricClassifier",
+    "DualViewInferenceEngine",
+    "DualViewQualityAssessor",
     "FabricClassifier",
     "FabricPrediction",
-    "GARMENT_TYPES",
     "GarmentEmbedder",
     "GarmentSegmenter",
     "HFGarmentEmbedder",
+    "HFGarmentSegmenter",
+    "InputQualityReport",
+    "LearnedOutfitCompatibilityRanker",
     "NonCommercialLicenseError",
     "OnnxExportReport",
     "OnnxFastPassRunner",
     "OnnxQuantizationReport",
     "OutfitCompatibilityRanker",
-    "PATTERNS",
     "PaddleCareLabelOCR",
-    "QUALITY_DIMENSIONS",
     "QualityAssessor",
     "QualityPrediction",
-    "SEASONS",
-    "SOUTH_ASIAN_GARMENTS",
-    "SOUTH_ASIAN_TEXTILES",
+    "SalientGarmentSegmenter",
     "SegmentationResult",
     "StubAttributeClassifier",
     "StubCareLabelOCR",
@@ -93,10 +124,19 @@ __all__ = [
     "StubGarmentSegmenter",
     "StubOutfitCompatibilityRanker",
     "StubQualityAssessor",
+    "apply_foreground_mask",
+    "assess_input_quality",
     "benchmark_onnx_cpu",
+    "build_dual_view_torch_model",
+    "export_dual_view_to_onnx",
     "export_fast_pass_to_onnx",
+    "extract_dominant_colors",
+    "extract_outfit_pair_features",
     "get_dataset_spec",
     "is_synthetic_solid_placeholder",
+    "load_dual_view_checkpoint",
+    "load_fast_pass_checkpoint",
+    "nearest_fashion_color_name",
     "parse_care_label_text",
     "quantize_fast_pass_onnx",
     "validate_backbone_license",

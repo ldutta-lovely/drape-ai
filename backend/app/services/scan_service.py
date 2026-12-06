@@ -7,6 +7,7 @@ import time
 import uuid
 from typing import Any
 
+from drape_ml.quality_gate import assess_input_quality
 from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -111,6 +112,13 @@ async def create_scan_and_run_fast_pass(
         else None
     )
     img_ms = round((time.perf_counter() - t_img_start) * 1000, 1)
+
+    if settings.input_quality_gate_mode != "off":
+        iq_report = assess_input_quality(primary.data)
+        if settings.input_quality_gate_mode == "reject" and not iq_report.passed:
+            msg = " ".join(iq_report.recommendations) or "Uploaded photo failed quality check; please retake."
+            raise DrapeAIError("IMAGE_QUALITY_REJECTED", msg, status.HTTP_422_UNPROCESSABLE_ENTITY)
+        context = {**context, "input_quality": iq_report.model_dump()}
 
     scan_id = str(uuid.uuid4())
     prefix = f"users/{user.id}/scans/{scan_id}"
@@ -296,7 +304,7 @@ async def run_deep_scan_job(
                 await session.delete(existing_outfit)
             await session.flush()
 
-            outfit_dicts = OutfitEngine().generate_outfits(
+            outfit_dicts = OutfitEngine(settings=cfg).generate_outfits(
                 deep_result=deep_result,
                 source_embedding=embedding,
                 wardrobe_garments=wardrobe_garments,

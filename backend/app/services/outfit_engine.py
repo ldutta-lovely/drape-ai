@@ -5,11 +5,24 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from drape_ml.interfaces import AttributePrediction, ColorPrediction, FabricPrediction
+from drape_ml.interfaces import (
+    AttributePrediction,
+    ColorPrediction,
+    FabricPrediction,
+    OutfitCompatibilityRanker,
+)
+from drape_ml.ranker import (
+    GARMENT_SLOTS,
+    LearnedOutfitCompatibilityRanker,
+    are_slots_complementary,
+    infer_garment_slot,
+)
 from drape_ml.stubs import StubOutfitCompatibilityRanker
 
+from app.core.config import Settings, get_settings
 from app.db.models import Garment, Outfit, OutfitFeedback
 from app.schemas.garment import DeepGarmentResult
 from app.schemas.outfit import OutfitExplanation, OutfitItemSuggestion, OutfitResponse
@@ -20,33 +33,6 @@ ACTION_WEIGHTS: dict[str, float] = {
     "save": 0.10,
     "like": 0.08,
     "dislike": -0.18,
-}
-
-GARMENT_SLOTS: dict[str, str] = {
-    "kurta": "upper",
-    "shirt": "upper",
-    "t_shirt": "upper",
-    "blouse": "upper",
-    "sweater": "upper",
-    "sherwani": "upper",
-    "trousers": "bottom",
-    "jeans": "bottom",
-    "churidar": "bottom",
-    "salwar": "bottom",
-    "dhoti": "bottom",
-    "skirt": "bottom",
-    "shorts": "bottom",
-    "palazzo": "bottom",
-    "saree": "full_body",
-    "lehenga": "full_body",
-    "anarkali": "full_body",
-    "dress": "full_body",
-    "jacket": "outerwear",
-    "blazer": "outerwear",
-    "coat": "outerwear",
-    "nehru_jacket": "outerwear",
-    "dupatta": "layer",
-    "scarf": "layer",
 }
 
 
@@ -62,18 +48,26 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 def garment_slot(garment_type: str) -> str:
-    return GARMENT_SLOTS.get(garment_type.lower(), "upper")
+    return infer_garment_slot(garment_type)
 
 
 def are_complementary_slots(type_a: str, type_b: str) -> bool:
-    if type_a.lower() == type_b.lower():
-        return False
-    slot_a, slot_b = garment_slot(type_a), garment_slot(type_b)
-    if slot_a in {"upper", "bottom"} and slot_b in {"upper", "bottom"}:
-        return slot_a != slot_b
-    if slot_a == "full_body" and slot_b == "full_body":
-        return False
-    return True
+    return are_slots_complementary(type_a, type_b)
+
+
+__all__ = [
+    "ACTION_WEIGHTS",
+    "GARMENT_SLOTS",
+    "FeedbackPreferenceProfile",
+    "OutfitEngine",
+    "are_complementary_slots",
+    "build_feedback_profile",
+    "compute_feedback_adjustment",
+    "cosine_similarity",
+    "garment_model_to_attrs",
+    "garment_slot",
+    "outfit_model_to_schema",
+]
 
 
 def _outfit_signature(items: list[dict[str, Any]]) -> str:
@@ -184,9 +178,26 @@ def garment_model_to_attrs(garment: Garment) -> tuple[AttributePrediction, Fabri
     return attrs, fabric
 
 
+def _build_outfit_ranker(settings: Settings | None) -> OutfitCompatibilityRanker:
+    cfg = settings or get_settings()
+    if cfg.outfit_ranker_backend == "stub":
+        return StubOutfitCompatibilityRanker()
+    raw_path = (cfg.outfit_ranker_path or "").strip()
+    if raw_path:
+        artifact = Path(raw_path)
+        if not artifact.is_file():
+            raise FileNotFoundError(f"OUTFIT_RANKER_PATH not found: {artifact}")
+        return LearnedOutfitCompatibilityRanker(artifact_path=artifact)
+    return LearnedOutfitCompatibilityRanker()
+
+
 class OutfitEngine:
-    def __init__(self) -> None:
-        self.ranker = StubOutfitCompatibilityRanker()
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        ranker: OutfitCompatibilityRanker | None = None,
+    ) -> None:
+        self.ranker = ranker or _build_outfit_ranker(settings)
 
     def _score_and_explain(
         self,
@@ -328,6 +339,8 @@ class OutfitEngine:
                     "formality": wg.formality,
                     "season": wg.season,
                     "fabric": w_fabric,
+                    "color": w_color,
+                    "embedding_similarity": sim,
                     "base_color_harmony": round(0.82 + 0.12 * sim, 2),
                     "base_silhouette_fit": 0.89,
                     "silhouette_reason": (
@@ -413,6 +426,8 @@ class OutfitEngine:
                 "formality": comp.formality,
                 "season": comp.season,
                 "fabric": comp_fabric,
+                "color": comp_color,
+                "embedding_similarity": sim,
                 "base_color_harmony": round(0.80 + 0.14 * sim, 2),
                 "base_silhouette_fit": 0.90,
                 "silhouette_reason": (

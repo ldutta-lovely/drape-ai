@@ -72,6 +72,14 @@ BACKBONE_REGISTRY: dict[str, BackboneSpec] = {
         embedding_dim=768,
         notes="Legacy random-init lightweight CNN architecture (untrained before Stage B).",
     ),
+    "facebook/sam-vit-base": BackboneSpec(
+        model_id="facebook/sam-vit-base",
+        family="sam",
+        license_spdx="Apache-2.0",
+        commercial_allowed=True,
+        embedding_dim=256,
+        notes="Commercially-licensed Segment Anything (SAM) ViT-Base foreground garment segmenter.",
+    ),
 }
 
 DATASET_REGISTRY: dict[str, DatasetSpec] = {
@@ -121,6 +129,7 @@ DATASET_REGISTRY: dict[str, DatasetSpec] = {
 
 DEFAULT_COMMERCIAL_BACKBONE = "google/siglip-base-patch16-224"
 DEFAULT_FAST_PASS_BACKBONE = "google/mobilenet_v2_1.0_224"
+DEFAULT_SEGMENTER_BACKBONE = "facebook/sam-vit-base"
 DEFAULT_COMMERCIAL_DATASET = "custom_indian_garments"
 
 

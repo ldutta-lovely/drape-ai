@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import time
 from dataclasses import dataclass
@@ -12,8 +13,9 @@ from typing import Any, Literal
 import numpy as np
 from PIL import Image
 
+from drape_ml.color import extract_dominant_colors
 from drape_ml.datasets import DEFAULT_FAST_PASS_BACKBONE, validate_backbone_license
-from drape_ml.interfaces import AttributePrediction, ColorPrediction
+from drape_ml.interfaces import AttributePrediction
 from drape_ml.taxonomy import (
     EMBEDDING_DIM,
     FABRIC_TYPES,
@@ -178,6 +180,25 @@ class OnnxQuantizationReport:
     max_abs_logit_diff: float
 
 
+def load_fast_pass_checkpoint(
+    checkpoint_path: Path,
+    *,
+    allow_non_commercial: bool = False,
+    device: str = "cpu",
+) -> tuple[Any, dict[str, Any]]:
+    """Load a Stage B FastPassMultiHeadNet checkpoint onto the matching backbone."""
+    import torch
+
+    payload = torch.load(checkpoint_path, map_location=device, weights_only=True)
+    backbone_id = str(payload.get("backbone_id", DEFAULT_FAST_PASS_BACKBONE))
+    allow_nc = allow_non_commercial or bool(payload.get("allow_non_commercial", False))
+    model = build_fast_pass_torch_model(backbone_id=backbone_id, allow_non_commercial=allow_nc)
+    model.load_state_dict(payload["model_state_dict"])
+    model.to(device)
+    model.eval()
+    return model, payload
+
+
 def export_fast_pass_to_onnx(
     output_path: Path,
     *,
@@ -185,21 +206,34 @@ def export_fast_pass_to_onnx(
     allow_non_commercial: bool = False,
     opset_version: int = 18,
     image_size: int = 224,
+    model: Any | None = None,
+    checkpoint_path: Path | None = None,
 ) -> tuple[Path, float]:
-    """Export FastPassMultiHeadNet to ONNX and verify PyTorch vs ONNXRuntime parity."""
+    """Export FastPassMultiHeadNet (fresh, in-memory, or checkpoint) to ONNX and verify parity."""
     import onnxruntime as ort
     import torch
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    model = build_fast_pass_torch_model(backbone_id=backbone_id, allow_non_commercial=allow_non_commercial)
+    if model is not None:
+        export_model = model
+        export_model.eval()
+    elif checkpoint_path is not None:
+        export_model, _ = load_fast_pass_checkpoint(
+            checkpoint_path,
+            allow_non_commercial=allow_non_commercial,
+            device="cpu",
+        )
+    else:
+        export_model = build_fast_pass_torch_model(backbone_id=backbone_id, allow_non_commercial=allow_non_commercial)
+
     dummy = torch.randn(1, 3, image_size, image_size, dtype=torch.float32)
 
     with torch.no_grad():
-        torch_outs = [o.cpu().numpy() for o in model(dummy)]
+        torch_outs = [o.cpu().numpy() for o in export_model(dummy)]
 
     output_names = ["garment_logits", "pattern_logits", "formality_logits", "season_logits", "fabric_logits", "embedding"]
     torch.onnx.export(
-        model,
+        export_model,
         (dummy,),
         str(output_path),
         input_names=["pixel_values"],
@@ -385,33 +419,63 @@ def benchmark_onnx_cpu(
 
 
 class OnnxFastPassRunner:
-    """CPU ONNX Runtime fast-pass predictor returning attributes + embedding."""
+    """CPU ONNX Runtime fast-pass predictor returning calibrated attributes + embedding."""
 
-    def __init__(self, onnx_path: Path, image_size: int = 224) -> None:
+    def __init__(
+        self,
+        onnx_path: Path,
+        image_size: int = 224,
+        *,
+        temperatures: dict[str, float] | None = None,
+        calibration_path: Path | None = None,
+    ) -> None:
         import onnxruntime as ort
 
         self.onnx_path = onnx_path
         self.image_size = image_size
         self.session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        if temperatures is not None:
+            self.temperatures = {k: float(v) for k, v in temperatures.items()}
+        elif calibration_path is not None:
+            cal_data = json.loads(calibration_path.read_text(encoding="utf-8"))
+            raw_temps = cal_data.get("temperatures", cal_data)
+            self.temperatures = {k: float(v) for k, v in raw_temps.items()}
+        else:
+            self.temperatures = {}
 
-    def predict(self, image_bytes: bytes) -> tuple[AttributePrediction, str, list[float]]:
+    def _scaled_probs(self, logits: np.ndarray, head_name: str) -> np.ndarray:
+        temp = max(float(self.temperatures.get(head_name, 1.0)), 1e-4)
+        return _softmax(logits / temp)
+
+    def predict(
+        self,
+        image_bytes: bytes,
+        *,
+        mask_png_bytes: bytes | None = None,
+    ) -> tuple[AttributePrediction, str, list[float]]:
         nchw = _preprocess_image_nchw(image_bytes, image_size=self.image_size)
         g_logits, p_logits, form_logits, s_logits, fab_logits, emb = self.session.run(
             None, {"pixel_values": nchw}
         )
-        g_probs = _softmax(g_logits[0])
+        g_probs = self._scaled_probs(g_logits[0], "garment")
         g_idx = int(np.argmax(g_probs))
         garment_type = GARMENT_TYPES[g_idx]
 
-        p_idx = int(np.argmax(p_logits[0]))
-        f_idx = int(np.argmax(form_logits[0]))
-        s_idx = int(np.argmax(s_logits[0]))
-        fab_idx = int(np.argmax(fab_logits[0]))
+        p_probs = self._scaled_probs(p_logits[0], "pattern")
+        form_probs = self._scaled_probs(form_logits[0], "formality")
+        s_probs = self._scaled_probs(s_logits[0], "season")
+        fab_probs = self._scaled_probs(fab_logits[0], "fabric")
+
+        p_idx = int(np.argmax(p_probs))
+        f_idx = int(np.argmax(form_probs))
+        s_idx = int(np.argmax(s_probs))
+        fab_idx = int(np.argmax(fab_probs))
+        colors = extract_dominant_colors(image_bytes, mask_png_bytes=mask_png_bytes)
 
         attrs = AttributePrediction(
             garment_type=garment_type,
             cultural_category=classify_cultural_category(garment_type),
-            colors=[ColorPrediction(name="Estimated Tone", hex="#6B7280", role="primary", confidence=0.5)],
+            colors=colors,
             pattern=PATTERNS[p_idx],
             style="artisanal_heritage" if classify_cultural_category(garment_type) == "south_asian" else "classic_tailored",
             formality=FORMALITY_LEVELS[f_idx],

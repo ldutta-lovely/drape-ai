@@ -74,6 +74,17 @@ class Settings(BaseSettings):
     ocr_lang: str = "en"
     embedder_backend: Literal["auto", "hf", "stub"] = "auto"
     embedder_model_id: str = "google/siglip-base-patch16-224"
+    segmenter_backend: Literal["auto", "hf", "salient", "stub"] = "auto"
+    segmenter_model_id: str = "facebook/sam-vit-base"
+    fast_pass_backend: Literal["vlm", "onnx", "auto"] = "vlm"
+    fast_pass_onnx_path: str = ""
+    fast_pass_calibration_path: str = ""
+    quality_model_backend: Literal["vlm", "dual_view", "auto"] = "vlm"
+    quality_model_path: str = ""
+    input_quality_gate_mode: Literal["warn", "reject", "off"] = "warn"
+    outfit_ranker_backend: Literal["learned", "stub"] = "learned"
+    outfit_ranker_path: str = ""
+    mask_embeddings: bool = True
     allow_non_commercial_research: bool = False
 
     # Limits & Rate Limiting

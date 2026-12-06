@@ -27,6 +27,12 @@ mobile/build/
 mobile/ios/Pods/
 mobile/android/.gradle/
 
+# Web Frontend (Vite + React)
+web/node_modules/
+web/dist/
+web/.env.local
+*.tsbuildinfo
+
 # ML artifacts & datasets
 ml/data/raw/
 ml/checkpoints/

@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #FAF7F2;
+  --color-sand: #EDE6DA;
+  --color-sand-deep: #DFD4C2;
+  --color-indigo: #1E2D4C;
+  --color-indigo-soft: #2D4068;
+  --color-terracotta: #B85D3B;
+  --color-terracotta-soft: #F6E6DF;
+  --color-sage: #3E6B5C;
+  --color-sage-soft: #E5EFEA;
+  --color-ink-muted: #5C6577;
+
+  --font-display: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-ivory);
+    color: var(--color-indigo);
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--font-display);
+  }
+}
+
+/* Subtle weave-inspired surface texture */
+.bg-atelier-grid {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(30, 45, 76, 0.06) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+
+@keyframes pulse-soft {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 1.8s ease-in-out infinite;
+}
+

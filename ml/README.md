@@ -43,4 +43,5 @@ This package defines:
   - Gold-set evaluation harness (`python -m eval.run_eval`) supporting `stub`, `onnx`, `vlm`, and `--compare-vlm` (real `LLMProvider` side-by-side comparison)
   - Non-circular outfit-quality evaluation (`python -m eval.outfit_eval`) tuning threshold strictly on `tune` split and reporting `test` split independently
   - Pretrained `google/mobilenet_v2_1.0_224` fast-pass ONNX export, static per-channel INT8 quantization, and CPU latency/accuracy-impact benchmark (`python -m eval.benchmark_onnx`)
-- **Phase 3 — Stage B (Deferred until `/ml/data/custom/` is populated)**: Fine-tuning fabric & ordinal quality heads, W&B tracking, temperature-scaling calibration, and slice fairness gating.
+- **Phase 3 — Stage B (Training Scaffold Ready; Custom Weights Awaiting `/ml/data/custom/`)**:
+  - `ml/train/` scaffold (`python -m train.run_train`) implementing `CUSTOM_INDIAN_GARMENT_SCHEMA.md` loading, leakage-free grouped stratified splitting, smoothed class-imbalance weighting, two-stage `FastPassMultiHeadNet` fine-tuning with optional W&B logging, per-head temperature scaling (`calibration.json`), slice-fairness parity checks (`lighting_condition`, `garment_region`, `monk_skin_tone_bin`, `cultural_category`), promotion gating, and calibrated FP32/INT8 ONNX export.

@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+from drape_ml import LearnedOutfitCompatibilityRanker
+from drape_ml.stubs import StubOutfitCompatibilityRanker
+
+from app.core.config import Settings
 from app.db.models import Garment
 from app.schemas.garment import (
     CareGuidance,
@@ -12,7 +19,7 @@ from app.schemas.garment import (
     QualityAssessment,
     QualityMetric,
 )
-from app.services.outfit_engine import OutfitEngine
+from app.services.outfit_engine import OutfitEngine, _build_outfit_ranker
 
 
 def _sample_deep_result(garment_type: str = "kurta", primary_fabric: str = "khadi") -> DeepGarmentResult:
@@ -107,3 +114,30 @@ def test_outfit_engine_includes_wardrobe_vector_match_when_available() -> None:
         context={"season": "summer"},
     )
     assert any(o["title"].startswith("Wardrobe Match:") for o in outfits)
+
+
+def test_outfit_ranker_backend_selection_and_trained_artifact(tmp_path: Path) -> None:
+    assert isinstance(_build_outfit_ranker(Settings(outfit_ranker_backend="learned")), LearnedOutfitCompatibilityRanker)
+    assert isinstance(_build_outfit_ranker(Settings(outfit_ranker_backend="stub")), StubOutfitCompatibilityRanker)
+
+    with pytest.raises(FileNotFoundError, match="OUTFIT_RANKER_PATH"):
+        _build_outfit_ranker(Settings(outfit_ranker_backend="learned", outfit_ranker_path=str(tmp_path / "missing.json")))
+
+    from train.ranker_trainer import RankerTrainConfig, train_outfit_ranker
+
+    pairs_csv = Path(__file__).resolve().parents[2] / "ml" / "eval" / "gold" / "outfit_pairs.csv"
+    artifact = tmp_path / "outfit_ranker.json"
+    train_outfit_ranker(pairs_csv, artifact, config=RankerTrainConfig(epochs=40))
+
+    engine = OutfitEngine(settings=Settings(outfit_ranker_backend="learned", outfit_ranker_path=str(artifact)))
+    assert isinstance(engine.ranker, LearnedOutfitCompatibilityRanker)
+    assert engine.ranker.model_source == "learned_pairwise_ranker_v1"
+
+    outfits = engine.generate_outfits(
+        deep_result=_sample_deep_result("kurta", "khadi"),
+        source_embedding=[0.1] * 768,
+        wardrobe_garments=[],
+        context={"occasion": "smart_casual", "season": "summer"},
+    )
+    assert len(outfits) == 3
+    assert all(0.05 <= o["score"] <= 0.99 for o in outfits)

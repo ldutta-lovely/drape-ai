@@ -7,6 +7,7 @@ Mobile-first garment identification, estimated fabric & quality intelligence, ca
 ## Monorepo Structure
 - `/backend` — Python 3.11+ FastAPI REST + SSE/WebSocket API, SQLAlchemy 2 + Alembic, Celery worker, pluggable `LLMProvider`, private S3/MinIO storage, DPDP/GDPR compliance
 - `/ml` — ML interfaces, deterministic stubs, South Asian garment/textile taxonomy, dataset license audit, and custom Indian garment labeling schema
+- `/web` — React + TypeScript + Vite + Tailwind CSS web studio (two-stage FAST + DEEP scan streaming, digital wardrobe, 5-axis outfit builder, DPDP/GDPR privacy controls)
 - `/mobile` — Flutter clean-architecture mobile app (Riverpod, OpenAPI-generated models, camera/gallery capture with photo tips, live FAST + DEEP results, privacy settings)
 - `/infra` — `docker-compose.yml` (`pgvector/pgvector:pg16`, Redis, MinIO, FastAPI, Celery worker), DB init, OpenAPI client generator, and E2E verification script
 - `/docs` — Architecture, folder tree, API spec, DB schema, roadmap, and open questions
@@ -60,4 +61,11 @@ cd mobile
 flutter pub get
 flutter analyze --fatal-infos --fatal-warnings
 flutter test --reporter expanded
+```
+
+Run the Web Studio frontend (requires Node 20+):
+```powershell
+cd web
+npm install
+npm run dev      # http://localhost:3000 (proxies /v1 & WebSockets to http://127.0.0.1:8000)
 ```
