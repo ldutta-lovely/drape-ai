@@ -13,6 +13,7 @@ from drape_ml.datasets import DEFAULT_SEGMENTER_BACKBONE, validate_backbone_lice
 from drape_ml.interfaces import GarmentSegmenter, SegmentationResult
 
 logger = logging.getLogger(__name__)
+_SAM_MODEL_CACHE: dict[tuple[str, str], tuple[Any, Any]] = {}
 
 
 def _encode_mask_png(mask_u8: np.ndarray) -> bytes:
@@ -149,12 +150,18 @@ class HFGarmentSegmenter(GarmentSegmenter):
         if self._processor is not None and self._model is not None:
             return self._processor, self._model
 
+        cache_key = (self.model_id, self.device)
+        if cache_key in _SAM_MODEL_CACHE:
+            self._processor, self._model = _SAM_MODEL_CACHE[cache_key]
+            return self._processor, self._model
+
         from transformers import SamModel, SamProcessor
 
         self._processor = SamProcessor.from_pretrained(self.model_id, local_files_only=self.local_files_only)
         self._model = SamModel.from_pretrained(self.model_id, local_files_only=self.local_files_only)
         self._model.to(self.device)
         self._model.eval()
+        _SAM_MODEL_CACHE[cache_key] = (self._processor, self._model)
         return self._processor, self._model
 
     def segment(self, image_bytes: bytes) -> SegmentationResult:

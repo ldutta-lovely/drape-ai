@@ -1,9 +1,18 @@
 """DrapeAI ML interfaces, taxonomy, real embedders, OCR, ONNX fast pass, and stubs."""
 
+from drape_ml.care_symbols import (
+    CARE_SYMBOL_CLASSES,
+    DetectedCareSymbol,
+    VisualCareSymbolClassifier,
+    build_care_symbol_cnn,
+    export_care_symbol_to_onnx,
+    extract_care_icon_crops,
+)
 from drape_ml.color import extract_dominant_colors, nearest_fashion_color_name
 from drape_ml.datasets import (
     DEFAULT_COMMERCIAL_BACKBONE,
     DEFAULT_COMMERCIAL_DATASET,
+    DEFAULT_DETECTOR_BACKBONE,
     DEFAULT_FAST_PASS_BACKBONE,
     DEFAULT_SEGMENTER_BACKBONE,
     NonCommercialLicenseError,
@@ -34,6 +43,12 @@ from drape_ml.interfaces import (
     QualityAssessor,
     QualityPrediction,
     SegmentationResult,
+)
+from drape_ml.multi_garment import (
+    DetectedGarmentRegion,
+    HFMultiGarmentDetector,
+    MultiGarmentDetectionResult,
+    SalientMultiGarmentDetector,
 )
 from drape_ml.ocr import PaddleCareLabelOCR, parse_care_label_text
 from drape_ml.quality_gate import InputQualityReport, assess_input_quality
@@ -77,8 +92,10 @@ from drape_ml.taxonomy import (
 )
 
 __all__ = [
+    "CARE_SYMBOL_CLASSES",
     "DEFAULT_COMMERCIAL_BACKBONE",
     "DEFAULT_COMMERCIAL_DATASET",
+    "DEFAULT_DETECTOR_BACKBONE",
     "DEFAULT_FAST_PASS_BACKBONE",
     "DEFAULT_SEGMENTER_BACKBONE",
     "EMBEDDING_DIM",
@@ -96,6 +113,8 @@ __all__ = [
     "CareLabelOCR",
     "CareLabelResult",
     "ColorPrediction",
+    "DetectedCareSymbol",
+    "DetectedGarmentRegion",
     "DualViewFabricClassifier",
     "DualViewInferenceEngine",
     "DualViewQualityAssessor",
@@ -105,8 +124,10 @@ __all__ = [
     "GarmentSegmenter",
     "HFGarmentEmbedder",
     "HFGarmentSegmenter",
+    "HFMultiGarmentDetector",
     "InputQualityReport",
     "LearnedOutfitCompatibilityRanker",
+    "MultiGarmentDetectionResult",
     "NonCommercialLicenseError",
     "OnnxExportReport",
     "OnnxFastPassRunner",
@@ -116,6 +137,7 @@ __all__ = [
     "QualityAssessor",
     "QualityPrediction",
     "SalientGarmentSegmenter",
+    "SalientMultiGarmentDetector",
     "SegmentationResult",
     "StubAttributeClassifier",
     "StubCareLabelOCR",
@@ -124,12 +146,16 @@ __all__ = [
     "StubGarmentSegmenter",
     "StubOutfitCompatibilityRanker",
     "StubQualityAssessor",
+    "VisualCareSymbolClassifier",
     "apply_foreground_mask",
     "assess_input_quality",
     "benchmark_onnx_cpu",
+    "build_care_symbol_cnn",
     "build_dual_view_torch_model",
+    "export_care_symbol_to_onnx",
     "export_dual_view_to_onnx",
     "export_fast_pass_to_onnx",
+    "extract_care_icon_crops",
     "extract_dominant_colors",
     "extract_outfit_pair_features",
     "get_dataset_spec",

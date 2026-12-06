@@ -1,10 +1,12 @@
 import {
   AlertTriangle,
+  Camera,
   Check,
   Clock,
   Droplets,
   Flame,
   Layers,
+  Lightbulb,
   Loader2,
   ScanSearch,
   ShieldCheck,
@@ -15,7 +17,13 @@ import {
   Wind,
 } from 'lucide-react';
 import { resolveMediaUrl } from '../lib/api';
-import { formatConfidencePct, labelize, QUALITY_METRIC_LABELS } from '../lib/format';
+import {
+  formatConfidencePct,
+  formatInputQualityIssue,
+  labelize,
+  parseInputQuality,
+  QUALITY_METRIC_LABELS,
+} from '../lib/format';
 import type { FeedbackAction, ScanResponse } from '../types/api';
 import { ConfidenceBadge } from './ConfidenceBadge';
 import { OutfitCard } from './OutfitCard';
@@ -27,6 +35,8 @@ interface ScanResultsViewProps {
   onSaveToWardrobe: (garmentId: string) => Promise<void>;
   onDeleteScan: (scanId: string) => Promise<void>;
   onOutfitFeedback: (outfitId: string, action: FeedbackAction) => Promise<void>;
+  onOpenPhotoTips?: () => void;
+  onRetakePhoto?: () => void;
 }
 
 export function ScanResultsView({
@@ -36,9 +46,13 @@ export function ScanResultsView({
   onSaveToWardrobe,
   onDeleteScan,
   onOutfitFeedback,
+  onOpenPhotoTips,
+  onRetakePhoto,
 }: ScanResultsViewProps) {
   const fast = scan.fast_result;
   const deep = scan.deep_result;
+  const inputQuality = parseInputQuality(scan.context);
+  const showQualityWarning = Boolean(inputQuality && inputQuality.status !== 'pass');
   const isProcessingDeep = scan.status === 'pending' || scan.status === 'fast_complete' || scan.status === 'deep_running';
 
   const mediaSlots = [
@@ -139,6 +153,81 @@ export function ScanResultsView({
               </figcaption>
             </figure>
           ))}
+        </div>
+      )}
+
+      {/* Input Quality & OOD Retake Banner */}
+      {showQualityWarning && inputQuality && (
+        <div
+          role="status"
+          className={`rounded-2xl border p-4 text-sm ${
+            inputQuality.status === 'reject'
+              ? 'border-[#C97B4A] bg-[#FDF1E8] text-[#6E3617]'
+              : 'border-[#E6C78B] bg-[#FFF9EB] text-[#6E4F16]'
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B85D3B]" />
+              <div>
+                <p className="font-semibold">
+                  {inputQuality.status === 'reject'
+                    ? 'Photo Retake Recommended — Confidence Reduced'
+                    : 'Photo Quality Notice'}
+                </p>
+                {inputQuality.issues.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {inputQuality.issues.map((issue) => (
+                      <span
+                        key={issue}
+                        className="rounded-full border border-current/20 bg-white/70 px-2.5 py-0.5 text-[11px] font-semibold"
+                      >
+                        {formatInputQualityIssue(issue)}
+                      </span>
+                    ))}
+                    <span className="rounded-full border border-current/20 bg-white/70 px-2.5 py-0.5 font-mono text-[11px]">
+                      Confidence ×{inputQuality.confidence_multiplier.toFixed(2)}
+                    </span>
+                  </div>
+                )}
+                {inputQuality.recommendations.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+                    {inputQuality.recommendations.map((rec, idx) => (
+                      <li key={idx}>{rec}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 font-mono text-[11px] opacity-80">
+                  Sharpness {Math.round(inputQuality.blur_score)} · Brightness{' '}
+                  {Math.round(inputQuality.mean_brightness)} · Foreground{' '}
+                  {Math.round(inputQuality.foreground_ratio * 100)}%
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenPhotoTips && (
+                <button
+                  type="button"
+                  onClick={onOpenPhotoTips}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD4C2] bg-white px-3 py-1.5 text-xs font-semibold text-[#1E2D4C] transition hover:border-[#B85D3B]"
+                >
+                  <Lightbulb className="h-3.5 w-3.5 text-[#B85D3B]" />
+                  <span>Photo Tips</span>
+                </button>
+              )}
+              {onRetakePhoto && (
+                <button
+                  type="button"
+                  onClick={onRetakePhoto}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#B85D3B] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#9E4C2D]"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>Retake Photo</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

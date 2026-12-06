@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   History,
   Lightbulb,
   Loader2,
@@ -37,6 +38,7 @@ export function ScanStudioPage({
   const [saveToWardrobe, setSaveToWardrobe] = useState(false);
 
   const [tipsOpen, setTipsOpen] = useState(false);
+  const [uploadQualityError, setUploadQualityError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isSavingWardrobe, setIsSavingWardrobe] = useState(false);
   const [activeScan, setActiveScan] = useState<ScanResponse | null>(null);
@@ -99,6 +101,7 @@ export function ScanStudioPage({
     if (!token || !primaryFile) return;
 
     setIsUploading(true);
+    setUploadQualityError(null);
     unsubscribeRef.current?.();
     try {
       const idempotencyKey =
@@ -126,6 +129,9 @@ export function ScanStudioPage({
       pushToast('FAST identification ready. Running DEEP pass...', 'info');
       attachLiveListener(res);
     } catch (err) {
+      if (err instanceof DrapeApiError && err.code === 'IMAGE_QUALITY_REJECTED') {
+        setUploadQualityError(err.message);
+      }
       const msg = err instanceof DrapeApiError ? err.message : 'Scan upload failed.';
       pushToast(msg, 'error');
     } finally {
@@ -223,7 +229,10 @@ export function ScanStudioPage({
               subtitle="Drag & drop or click to upload JPEG, PNG, or WEBP (max 10 MB). EXIF/GPS is stripped."
               required
               file={primaryFile}
-              onFileChange={setPrimaryFile}
+              onFileChange={(next) => {
+                setPrimaryFile(next);
+                setUploadQualityError(null);
+              }}
               onValidationError={(m) => pushToast(m, 'error')}
             />
 
@@ -322,6 +331,27 @@ export function ScanStudioPage({
             />
             <span>Automatically save identified garment to My Wardrobe</span>
           </label>
+
+          {uploadQualityError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#C97B4A] bg-[#FDF1E8] p-3.5 text-xs text-[#6E3617]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B85D3B]" />
+              <div className="flex-1">
+                <p className="font-semibold">Photo rejected by pre-scan quality gate</p>
+                <p className="mt-0.5">{uploadQualityError}</p>
+                <button
+                  type="button"
+                  onClick={() => setTipsOpen(true)}
+                  className="mt-2 inline-flex items-center gap-1 font-semibold text-[#B85D3B] underline"
+                >
+                  <Lightbulb className="h-3.5 w-3.5" />
+                  <span>See Photo Tips</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -422,6 +452,12 @@ export function ScanStudioPage({
             onSaveToWardrobe={handleSaveToWardrobe}
             onDeleteScan={handleDeleteScan}
             onOutfitFeedback={handleOutfitFeedback}
+            onOpenPhotoTips={() => setTipsOpen(true)}
+            onRetakePhoto={() => {
+              setPrimaryFile(null);
+              setUploadQualityError(null);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         ) : (
           <div className="bg-atelier-grid flex h-full min-h-[420px] flex-col items-center justify-center rounded-3xl border border-dashed border-[#DFD4C2] bg-white/70 p-10 text-center">

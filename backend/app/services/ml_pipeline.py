@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from drape_ml.care_symbols import VisualCareSymbolClassifier
 from drape_ml.embedder import HFGarmentEmbedder
 from drape_ml.fast_pass_onnx import OnnxFastPassRunner
 from drape_ml.interfaces import (
@@ -56,9 +57,11 @@ def _build_ocr_backend(settings: Settings | None) -> CareLabelOCR:
     lang = settings.ocr_lang if settings else "en"
     if mode == "stub":
         return StubCareLabelOCR()
+    sym_enabled = settings.care_symbol_detection_enabled if settings else True
+    sym_detector = VisualCareSymbolClassifier(min_confidence=0.60 if sym_enabled else 2.0)
     if mode == "paddle":
-        return PaddleCareLabelOCR(lang=lang, fallback_to_stub=False)
-    return PaddleCareLabelOCR(lang=lang, fallback_to_stub=True)
+        return PaddleCareLabelOCR(lang=lang, fallback_to_stub=False, symbol_detector=sym_detector)
+    return PaddleCareLabelOCR(lang=lang, fallback_to_stub=True, symbol_detector=sym_detector)
 
 
 def _build_embedder_backend(settings: Settings | None) -> GarmentEmbedder:

@@ -80,6 +80,14 @@ BACKBONE_REGISTRY: dict[str, BackboneSpec] = {
         embedding_dim=256,
         notes="Commercially-licensed Segment Anything (SAM) ViT-Base foreground garment segmenter.",
     ),
+    "PekingU/rtdetr_r50vd": BackboneSpec(
+        model_id="PekingU/rtdetr_r50vd",
+        family="rtdetr",
+        license_spdx="Apache-2.0",
+        commercial_allowed=True,
+        embedding_dim=256,
+        notes="Apache-2.0 RT-DETR object detector for multi-garment region proposals.",
+    ),
 }
 
 DATASET_REGISTRY: dict[str, DatasetSpec] = {
@@ -130,6 +138,7 @@ DATASET_REGISTRY: dict[str, DatasetSpec] = {
 DEFAULT_COMMERCIAL_BACKBONE = "google/siglip-base-patch16-224"
 DEFAULT_FAST_PASS_BACKBONE = "google/mobilenet_v2_1.0_224"
 DEFAULT_SEGMENTER_BACKBONE = "facebook/sam-vit-base"
+DEFAULT_DETECTOR_BACKBONE = "PekingU/rtdetr_r50vd"
 DEFAULT_COMMERCIAL_DATASET = "custom_indian_garments"
 
 

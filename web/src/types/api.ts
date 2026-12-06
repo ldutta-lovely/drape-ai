@@ -267,6 +267,21 @@ export interface ScanImageUrls {
 
 export type ScanStatus = 'pending' | 'fast_complete' | 'deep_running' | 'completed' | 'failed';
 
+export interface InputQualityReport {
+  passed: boolean;
+  status: 'pass' | 'warn' | 'reject';
+  width: number;
+  height: number;
+  blur_score: number;
+  mean_brightness: number;
+  foreground_ratio: number;
+  texture_std: number;
+  ood_score: number | null;
+  issues: string[];
+  recommendations: string[];
+  confidence_multiplier: number;
+}
+
 export interface ScanResponse {
   scan_id: string;
   garment_id: string | null;

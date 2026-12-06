@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from drape_ml.care_symbols import VisualCareSymbolClassifier
 from drape_ml.interfaces import CareLabelOCR, CareLabelResult
 from drape_ml.stubs import StubCareLabelOCR
 
@@ -199,10 +200,12 @@ class PaddleCareLabelOCR(CareLabelOCR):
         lang: str = "en",
         fallback_to_stub: bool = True,
         ocr_engine: Any | None = None,
+        symbol_detector: VisualCareSymbolClassifier | None = None,
     ) -> None:
         self.lang = lang
         self.fallback_to_stub = fallback_to_stub
         self._engine = ocr_engine
+        self._symbol_detector = symbol_detector if symbol_detector is not None else VisualCareSymbolClassifier()
         self._stub = StubCareLabelOCR()
 
     def _get_engine(self) -> Any:
@@ -248,6 +251,26 @@ class PaddleCareLabelOCR(CareLabelOCR):
                         confs.append(float(score))
         return texts, confs
 
+    def _merge_visual_symbols(self, label_image_bytes: bytes, res: CareLabelResult) -> CareLabelResult:
+        visual = self._symbol_detector.detect(label_image_bytes)
+        if not visual:
+            return res
+        merged = list(res.care_symbols_detected)
+        for item in visual:
+            if item.symbol not in merged:
+                merged.append(item.symbol)
+        best_vis_conf = max(item.confidence for item in visual)
+        model_name = res.model_name
+        if not res.raw_text and not res.fiber_composition:
+            model_name = "visual_care_symbols"
+        return CareLabelResult(
+            raw_text=res.raw_text,
+            fiber_composition=res.fiber_composition,
+            care_symbols_detected=merged,
+            confidence=max(res.confidence, round(best_vis_conf * 0.85, 2)),
+            model_name=model_name,
+        )
+
     def extract(self, label_image_bytes: bytes) -> CareLabelResult:
         try:
             engine = self._get_engine()
@@ -262,16 +285,27 @@ class PaddleCareLabelOCR(CareLabelOCR):
             lines, confs = self._extract_lines(raw_result)
             joined = " ".join(lines).strip()
             if not joined:
-                return CareLabelResult(
+                empty_res = CareLabelResult(
                     raw_text="",
                     fiber_composition={},
                     care_symbols_detected=[],
                     confidence=0.25,
                     model_name="paddleocr",
                 )
-            return parse_care_label_text(joined, line_confidences=confs, model_name="paddleocr")
+                return self._merge_visual_symbols(label_image_bytes, empty_res)
+            parsed = parse_care_label_text(joined, line_confidences=confs, model_name="paddleocr")
+            return self._merge_visual_symbols(label_image_bytes, parsed)
         except Exception as exc:
             if self.fallback_to_stub:
                 logger.warning("PaddleOCR unavailable or failed (%s); falling back to StubCareLabelOCR", exc)
-                return self._stub.extract(label_image_bytes)
+                stub_res = self._stub.extract(label_image_bytes)
+                # Preserve stub model_name, but attach any visually detected icons when present
+                visual = self._symbol_detector.detect(label_image_bytes)
+                if visual:
+                    merged = list(stub_res.care_symbols_detected)
+                    for item in visual:
+                        if item.symbol not in merged:
+                            merged.append(item.symbol)
+                    return stub_res.model_copy(update={"care_symbols_detected": merged})
+                return stub_res
             raise RuntimeError(f"PaddleOCR failed: {exc}") from exc

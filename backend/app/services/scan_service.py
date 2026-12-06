@@ -7,6 +7,7 @@ import time
 import uuid
 from typing import Any
 
+from drape_ml.multi_garment import SalientMultiGarmentDetector
 from drape_ml.quality_gate import assess_input_quality
 from fastapi import status
 from sqlalchemy import select
@@ -119,6 +120,14 @@ async def create_scan_and_run_fast_pass(
             msg = " ".join(iq_report.recommendations) or "Uploaded photo failed quality check; please retake."
             raise DrapeAIError("IMAGE_QUALITY_REJECTED", msg, status.HTTP_422_UNPROCESSABLE_ENTITY)
         context = {**context, "input_quality": iq_report.model_dump()}
+
+    if settings.multi_garment_detection_enabled:
+        multi_res = SalientMultiGarmentDetector().detect(primary.data)
+        context = {
+            **context,
+            "is_multi_garment": multi_res.is_multi_garment,
+            "detected_garments": multi_res.to_metadata_list(),
+        }
 
     scan_id = str(uuid.uuid4())
     prefix = f"users/{user.id}/scans/{scan_id}"

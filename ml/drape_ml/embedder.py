@@ -16,6 +16,7 @@ from drape_ml.stubs import StubGarmentEmbedder
 from drape_ml.taxonomy import EMBEDDING_DIM
 
 logger = logging.getLogger(__name__)
+_HF_EMBEDDER_CACHE: dict[tuple[str, str], tuple[Any, Any]] = {}
 
 
 def is_synthetic_solid_placeholder(image_bytes: bytes, *, std_threshold: float = 3.0) -> bool:
@@ -92,6 +93,11 @@ class HFGarmentEmbedder(GarmentEmbedder):
         if self._processor is not None and self._model is not None:
             return self._processor, self._model
 
+        cache_key = (self.model_id, self.device)
+        if cache_key in _HF_EMBEDDER_CACHE:
+            self._processor, self._model = _HF_EMBEDDER_CACHE[cache_key]
+            return self._processor, self._model
+
         from transformers import AutoImageProcessor, AutoModel, SiglipVisionModel
 
         self._processor = AutoImageProcessor.from_pretrained(self.model_id)
@@ -101,6 +107,7 @@ class HFGarmentEmbedder(GarmentEmbedder):
             self._model = AutoModel.from_pretrained(self.model_id)
         self._model.to(self.device)
         self._model.eval()
+        _HF_EMBEDDER_CACHE[cache_key] = (self._processor, self._model)
         return self._processor, self._model
 
     def embed(self, image_bytes: bytes, attributes: AttributePrediction | None = None) -> list[float]:
