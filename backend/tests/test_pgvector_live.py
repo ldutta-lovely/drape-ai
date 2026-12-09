@@ -35,10 +35,18 @@ def test_require_live_pgvector_fails_loudly_without_url(monkeypatch: pytest.Monk
 def test_embedding_vector_compiles_pgvector_cosine_distance() -> None:
     """Verify EmbeddingVector exposes pgvector <=> cosine_distance for PostgreSQL queries."""
     from sqlalchemy.dialects import postgresql
+    from sqlalchemy.dialects.postgresql import asyncpg as pg_asyncpg
+
+    from app.db.types import EmbeddingVector
 
     expr = Garment.embedding.cosine_distance([0.0] * 768)
     sql = str(expr.compile(dialect=postgresql.dialect()))
     assert "<=>" in sql
+
+    d_asyncpg = pg_asyncpg.dialect()
+    ev = EmbeddingVector(3)
+    assert ev.process_result_value("[1.0,2.0,3.0]", d_asyncpg) == [1.0, 2.0, 3.0]
+    assert d_asyncpg.type_descriptor(ev).result_processor(d_asyncpg, None)("[1.0,2.0,3.0]") == [1.0, 2.0, 3.0]
 
 
 async def test_live_postgres_pgvector_cosine_similarity() -> None:

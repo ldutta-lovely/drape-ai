@@ -44,4 +44,11 @@ class EmbeddingVector(TypeDecorator[list[float]]):
     def process_result_value(self, value: Any, dialect: Dialect) -> list[float] | None:
         if value is None:
             return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                inner = stripped[1:-1].strip()
+                return [float(x) for x in inner.split(",") if x.strip()] if inner else []
+        if hasattr(value, "to_list"):
+            return [float(x) for x in value.to_list()]
         return [float(x) for x in value]

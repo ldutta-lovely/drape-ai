@@ -264,21 +264,43 @@ class StubQualityAssessor(QualityAssessor):
 
 class StubGarmentEmbedder(GarmentEmbedder):
     def embed(self, image_bytes: bytes, attributes: AttributePrediction | None = None) -> list[float]:
-        seed_bytes = hashlib.sha256(image_bytes).digest()
+        """Generate a deterministic perceptual 768-d embedding preserving color/spatial similarity."""
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            rgb = img.convert("RGB")
+            width, height = rgb.size
+            crop_box = (
+                int(width * 0.20),
+                int(height * 0.15),
+                max(int(width * 0.20) + 1, int(width * 0.80)),
+                max(int(height * 0.15) + 1, int(height * 0.85)),
+            )
+            fg = rgb.crop(crop_box) if width >= 16 and height >= 16 else rgb
+            grid16 = fg.resize((16, 16))
+            arr = np.asarray(grid16, dtype=np.float32)
+
+        visual_vec = ((arr.reshape(-1) - 127.5) / 127.5).astype(np.float64)
+        if len(visual_vec) != EMBEDDING_DIM:
+            visual_vec = np.resize(visual_vec, EMBEDDING_DIM)
+        # Keep non-zero energy even on exact neutral gray frames.
+        visual_vec[0] += 0.05 + 0.05 * float(arr.mean() / 255.0)
+
         if attributes:
-            tag_hash = hashlib.sha256(f"{attributes.garment_type}:{attributes.pattern}:{attributes.formality}".encode()).digest()
+            tag_hash = hashlib.sha256(
+                f"{attributes.garment_type}:{attributes.pattern}:{attributes.formality}".encode()
+            ).digest()
+            tag_vec = np.array(
+                [((tag_hash[idx % len(tag_hash)] - 127.5) / 127.5) for idx in range(EMBEDDING_DIM)],
+                dtype=np.float64,
+            )
+            tag_norm = float(np.linalg.norm(tag_vec)) or 1.0
+            vis_norm = float(np.linalg.norm(visual_vec)) or 1.0
+            combined = (visual_vec / vis_norm) * 0.85 + (tag_vec / tag_norm) * 0.15
         else:
-            tag_hash = seed_bytes
+            combined = visual_vec
 
-        raw: list[float] = []
-        for idx in range(EMBEDDING_DIM):
-            b1 = seed_bytes[idx % len(seed_bytes)]
-            b2 = tag_hash[(idx * 7) % len(tag_hash)]
-            val = ((b1 - 127.5) / 127.5) * 0.7 + ((b2 - 127.5) / 127.5) * 0.3
-            raw.append(val)
-
-        norm = math.sqrt(sum(v * v for v in raw)) or 1.0
-        return [round(v / norm, 6) for v in raw]
+        norm = float(np.linalg.norm(combined)) or 1.0
+        unit = combined / norm
+        return [round(float(v), 6) for v in unit]
 
 
 class StubOutfitCompatibilityRanker(OutfitCompatibilityRanker):

@@ -62,6 +62,15 @@ def test_stub_pipeline_outputs_and_ocr_fusion() -> None:
     norm = math.sqrt(sum(v * v for v in emb))
     assert abs(norm - 1.0) < 1e-3
 
+    # Perceptual stub embeddings preserve color proximity (indigo vs navy > indigo vs red)
+    e_anchor = StubGarmentEmbedder().embed(_make_sample_image(64, 64, (32, 54, 110)))
+    e_close = StubGarmentEmbedder().embed(_make_sample_image(64, 64, (36, 58, 114)))
+    e_far = StubGarmentEmbedder().embed(_make_sample_image(64, 64, (220, 40, 40)))
+    cos_close = sum(a * b for a, b in zip(e_anchor, e_close, strict=True))
+    cos_far = sum(a * b for a, b in zip(e_anchor, e_far, strict=True))
+    assert cos_close > 0.95
+    assert cos_close > cos_far
+
     score = StubOutfitCompatibilityRanker().score(
         attrs,
         fabric_with_ocr,
