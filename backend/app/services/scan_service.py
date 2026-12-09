@@ -118,7 +118,7 @@ async def create_scan_and_run_fast_pass(
         iq_report = assess_input_quality(primary.data)
         if settings.input_quality_gate_mode == "reject" and not iq_report.passed:
             msg = " ".join(iq_report.recommendations) or "Uploaded photo failed quality check; please retake."
-            raise DrapeAIError("IMAGE_QUALITY_REJECTED", msg, status.HTTP_422_UNPROCESSABLE_ENTITY)
+            raise DrapeAIError("IMAGE_QUALITY_REJECTED", msg, status.HTTP_422_UNPROCESSABLE_CONTENT)
         context = {**context, "input_quality": iq_report.model_dump()}
 
     if settings.multi_garment_detection_enabled:

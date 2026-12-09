@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
@@ -24,7 +25,18 @@ def _get_jwks_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(jwks_url, cache_keys=True)
 
 
+def _parse_int_claim(decoded: dict[str, Any], key: str) -> int | None:
+    value = decoded.get(key)
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def issue_dev_jwt(email: str, display_name: str, settings: Settings) -> str:
+    """Issue a short-lived development JWT bound to the dev email subject."""
     if not settings.is_dev_auth_enabled:
         raise DrapeAIError(
             code="DEV_AUTH_DISABLED",
@@ -32,13 +44,15 @@ def issue_dev_jwt(email: str, display_name: str, settings: Settings) -> str:
             status_code=status.HTTP_403_FORBIDDEN,
         )
     now = datetime.now(timezone.utc)
+    ttl_minutes = max(1, settings.dev_jwt_ttl_minutes)
     payload: dict[str, Any] = {
         "sub": f"dev:{email.lower()}",
         "email": email.lower(),
         "name": display_name,
         "provider": "dev",
+        "jti": secrets.token_urlsafe(12),
         "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(hours=24)).timestamp()),
+        "exp": int((now + timedelta(minutes=ttl_minutes)).timestamp()),
     }
     return jwt.encode(payload, settings.dev_jwt_secret, algorithm="HS256")
 
@@ -62,25 +76,53 @@ class UnifiedJWTVerifier(AuthVerifier):
             return self._verify_firebase(token)
         raise DrapeAIError("AUTH_CONFIG_ERROR", f"Unsupported auth provider: {provider}", status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @staticmethod
+    def _build_claims(
+        decoded: dict[str, Any],
+        *,
+        external_auth_id: str,
+        auth_provider: str,
+        display_name: str | None,
+    ) -> AuthClaims:
+        return AuthClaims(
+            external_auth_id=external_auth_id,
+            auth_provider=auth_provider,
+            email=decoded.get("email"),
+            display_name=display_name,
+            issued_at=_parse_int_claim(decoded, "iat"),
+            expires_at=_parse_int_claim(decoded, "exp"),
+            jti=str(decoded["jti"]) if decoded.get("jti") is not None else None,
+        )
+
     def _verify_dev(self, token: str) -> AuthClaims:
         try:
-            decoded = jwt.decode(token, self.settings.dev_jwt_secret, algorithms=["HS256"])
+            decoded = jwt.decode(
+                token,
+                self.settings.dev_jwt_secret,
+                algorithms=["HS256"],
+                leeway=30,
+                options={"require": ["exp", "sub"]},
+            )
         except jwt.PyJWTError as exc:
             raise DrapeAIError("UNAUTHORIZED", f"Invalid dev token: {exc}", status.HTTP_401_UNAUTHORIZED) from exc
         sub = str(decoded.get("sub") or "")
         if not sub:
             raise DrapeAIError("UNAUTHORIZED", "Token missing subject claim.", status.HTTP_401_UNAUTHORIZED)
-        return AuthClaims(
+        return self._build_claims(
+            decoded,
             external_auth_id=sub,
             auth_provider="dev",
-            email=decoded.get("email"),
             display_name=decoded.get("name"),
         )
 
     def _verify_supabase(self, token: str) -> AuthClaims:
         try:
-            options = {"verify_aud": False}
-            kwargs: dict[str, Any] = {"options": options}
+            options: dict[str, Any] = {"require": ["exp", "sub"]}
+            kwargs: dict[str, Any] = {"options": options, "leeway": 30}
+            if self.settings.supabase_audience:
+                kwargs["audience"] = self.settings.supabase_audience
+            else:
+                options["verify_aud"] = False
             if self.settings.supabase_issuer:
                 kwargs["issuer"] = self.settings.supabase_issuer
 
@@ -99,12 +141,15 @@ class UnifiedJWTVerifier(AuthVerifier):
         sub = str(decoded.get("sub") or "")
         if not sub:
             raise DrapeAIError("UNAUTHORIZED", "Supabase token missing sub claim.", status.HTTP_401_UNAUTHORIZED)
-        meta = decoded.get("user_metadata") or {}
-        return AuthClaims(
+        meta = decoded.get("user_metadata")
+        meta_dict = meta if isinstance(meta, dict) else {}
+        if decoded.get("email_verified") is False or meta_dict.get("email_verified") is False:
+            raise DrapeAIError("UNAUTHORIZED", "Email address is not verified.", status.HTTP_401_UNAUTHORIZED)
+        return self._build_claims(
+            decoded,
             external_auth_id=f"supabase:{sub}",
             auth_provider="supabase",
-            email=decoded.get("email"),
-            display_name=meta.get("full_name") or meta.get("name"),
+            display_name=meta_dict.get("full_name") or meta_dict.get("name"),
         )
 
     def _verify_firebase(self, token: str) -> AuthClaims:
@@ -119,6 +164,8 @@ class UnifiedJWTVerifier(AuthVerifier):
                 algorithms=["RS256"],
                 audience=project_id,
                 issuer=f"https://securetoken.google.com/{project_id}",
+                leeway=30,
+                options={"require": ["exp", "sub"]},
             )
         except jwt.PyJWTError as exc:
             raise DrapeAIError("UNAUTHORIZED", f"Invalid Firebase token: {exc}", status.HTTP_401_UNAUTHORIZED) from exc
@@ -126,9 +173,11 @@ class UnifiedJWTVerifier(AuthVerifier):
         sub = str(decoded.get("sub") or decoded.get("user_id") or "")
         if not sub:
             raise DrapeAIError("UNAUTHORIZED", "Firebase token missing sub claim.", status.HTTP_401_UNAUTHORIZED)
-        return AuthClaims(
+        if decoded.get("email_verified") is False:
+            raise DrapeAIError("UNAUTHORIZED", "Email address is not verified.", status.HTTP_401_UNAUTHORIZED)
+        return self._build_claims(
+            decoded,
             external_auth_id=f"firebase:{sub}",
             auth_provider="firebase",
-            email=decoded.get("email"),
             display_name=decoded.get("name"),
         )

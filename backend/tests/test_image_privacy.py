@@ -54,9 +54,12 @@ async def test_signed_media_url_rejects_tampered_signature(client: AsyncClient) 
     assert resp.status_code == 201
     signed_url = resp.json()["image_urls"]["primary"]
 
-    # Valid signed URL works
+    # Valid signed URL works and carries strict media security headers
     ok_resp = await client.get(signed_url)
     assert ok_resp.status_code == 200
+    assert ok_resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert "sandbox" in ok_resp.headers.get("Content-Security-Policy", "")
+    assert ok_resp.headers.get("Content-Disposition") == "inline"
 
     # Stored object downloaded via signed URL has zero EXIF/GPS
     with Image.open(io.BytesIO(ok_resp.content)) as downloaded:
@@ -66,3 +69,20 @@ async def test_signed_media_url_rejects_tampered_signature(client: AsyncClient) 
     tampered_url = signed_url[:-4] + "0000"
     bad_resp = await client.get(tampered_url)
     assert bad_resp.status_code == 403
+
+
+async def test_signed_media_rejects_disallowed_extensions_and_traversal(client: AsyncClient, test_settings) -> None:
+    import time
+
+    from app.core.security import sign_object_url
+
+    expires = int(time.time()) + 300
+    html_key = "users/test/evil.html"
+    sig = sign_object_url(html_key, expires, test_settings.local_signed_url_secret)
+    resp = await client.get(f"/v1/media/signed/{html_key}?expires={expires}&sig={sig}")
+    assert resp.status_code == 403
+
+    trav_key = "users/test/../../secret.jpg"
+    trav_sig = sign_object_url(trav_key, expires, test_settings.local_signed_url_secret)
+    trav_resp = await client.get(f"/v1/media/signed/{trav_key}?expires={expires}&sig={trav_sig}")
+    assert trav_resp.status_code in {400, 403, 404}

@@ -15,9 +15,10 @@ export interface HealthResponse {
   version: string;
   environment: string;
   database: string;
-  storage: string;
-  llm_provider: string;
-  task_execution_mode: string;
+  redis?: string;
+  storage: string | null;
+  llm_provider: string | null;
+  task_execution_mode: string | null;
 }
 
 export interface DevTokenRequest {
@@ -39,6 +40,30 @@ export interface AuthenticatedUserResponse {
   has_essential_consent: boolean;
   ml_training_opt_in: boolean;
   analytics_opt_in: boolean;
+}
+
+export interface WsTicketResponse {
+  ticket: string;
+  expires_in: number;
+}
+
+export interface SessionResponse {
+  authenticated: boolean;
+  user_id: string;
+  auth_provider: string;
+}
+
+export interface LogoutResponse {
+  revoked: boolean;
+}
+
+export interface AuthProvidersResponse {
+  auth_provider: 'dev' | 'supabase' | 'firebase' | string;
+  dev_auth_enabled: boolean;
+  supabase_url: string | null;
+  supabase_anon_key: string | null;
+  firebase_project_id: string | null;
+  firebase_api_key: string | null;
 }
 
 export interface ConsentRequest {
@@ -315,6 +340,17 @@ export interface WardrobeResponse {
 export interface SaveToWardrobeRequest {
   garment_id: string;
   wardrobe_id?: string | null;
+  notes?: string | null;
+}
+
+export interface WardrobeGarmentUpdateRequest {
+  garment_type?: string | null;
+  cultural_category?: string | null;
+  pattern?: string | null;
+  style?: string | null;
+  formality?: string | null;
+  season?: string | null;
+  primary_fabric?: string | null;
   notes?: string | null;
 }
 

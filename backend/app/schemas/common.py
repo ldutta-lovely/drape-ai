@@ -19,11 +19,17 @@ def confidence_band(score: float) -> str:
     return "low"
 
 
+class LivenessResponse(BaseModel):
+    status: str
+    version: str
+
+
 class HealthResponse(BaseModel):
     status: str
     version: str
     environment: str
     database: str
-    storage: str
-    llm_provider: str
-    task_execution_mode: str
+    redis: str = "not_required"
+    storage: str | None = None
+    llm_provider: str | None = None
+    task_execution_mode: str | None = None

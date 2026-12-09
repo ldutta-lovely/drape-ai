@@ -192,20 +192,23 @@ def export_dual_view_to_onnx(
 
     input_names = ["primary_pixels", "macro_pixels", "has_macro", "micro_stats"]
     output_names = ["fabric_logits", "quality_scores", "quality_confs"]
-    dyn = {
-        **{n: {0: "batch"} for n in input_names},
-        **{n: {0: "batch"} for n in output_names},
-    }
+    batch_dim = torch.export.Dim.AUTO
+    export_args = (
+        torch.randn(2, 3, image_size, image_size, dtype=torch.float32),
+        torch.randn(2, 3, image_size, image_size, dtype=torch.float32),
+        torch.ones(2, 1, dtype=torch.float32),
+        torch.zeros(2, 6, dtype=torch.float32),
+    )
     torch.onnx.export(
         export_model,
-        (d_prim, d_mac, d_has, d_stats),
+        export_args,
         str(output_path),
         input_names=input_names,
         output_names=output_names,
-        dynamic_axes=dyn,
-        opset_version=opset_version,
-        do_constant_folding=True,
-        dynamo=False,
+        dynamic_shapes=({0: batch_dim}, {0: batch_dim}, {0: batch_dim}, {0: batch_dim}),
+        opset_version=max(18, opset_version),
+        dynamo=True,
+        external_data=False,
     )
 
     sess = ort.InferenceSession(str(output_path), providers=["CPUExecutionProvider"])

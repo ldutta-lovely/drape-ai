@@ -24,3 +24,35 @@ class AuthenticatedUserResponse(BaseModel):
     has_essential_consent: bool
     ml_training_opt_in: bool
     analytics_opt_in: bool
+
+
+class WsTicketRequest(BaseModel):
+    scan_id: str = Field(..., min_length=1, max_length=128)
+
+
+class WsTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int
+
+
+class SessionRequest(BaseModel):
+    access_token: str | None = None
+
+
+class SessionResponse(BaseModel):
+    authenticated: bool = True
+    user_id: str
+    auth_provider: str
+
+
+class LogoutResponse(BaseModel):
+    revoked: bool = True
+
+
+class AuthProvidersResponse(BaseModel):
+    auth_provider: str
+    dev_auth_enabled: bool
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    firebase_project_id: str | None = None
+    firebase_api_key: str | None = None

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import enforce_read_rate_limit, get_current_user
+from app.api.deps import enforce_read_rate_limit, enforce_write_rate_limit, get_current_user
 from app.core.exceptions import DrapeAIError
 from app.db.models import Outfit, OutfitFeedback, User
 from app.db.session import get_db_session
@@ -24,7 +24,11 @@ from app.services.wardrobe_service import build_custom_wardrobe_outfit, generate
 router = APIRouter(prefix="/outfits", tags=["outfits"])
 
 
-@router.post("/from-wardrobe", response_model=OutfitListResponse)
+@router.post(
+    "/from-wardrobe",
+    response_model=OutfitListResponse,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 async def outfits_from_wardrobe(
     payload: WardrobeOutfitsRequest,
     user: User = Depends(get_current_user),
@@ -48,7 +52,12 @@ async def outfits_from_wardrobe(
     )
 
 
-@router.post("/build", response_model=OutfitResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/build",
+    response_model=OutfitResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 async def build_outfit(
     payload: BuildOutfitRequest,
     user: User = Depends(get_current_user),
@@ -86,7 +95,12 @@ async def get_outfit(
     return outfit_model_to_schema(outfit)
 
 
-@router.post("/{outfit_id}/feedback", response_model=OutfitFeedbackResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{outfit_id}/feedback",
+    response_model=OutfitFeedbackResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 async def submit_outfit_feedback(
     outfit_id: str,
     payload: OutfitFeedbackRequest,

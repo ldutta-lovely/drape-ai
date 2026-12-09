@@ -32,6 +32,15 @@ def test_require_live_pgvector_fails_loudly_without_url(monkeypatch: pytest.Monk
     assert live_url == "" and required is True
 
 
+def test_embedding_vector_compiles_pgvector_cosine_distance() -> None:
+    """Verify EmbeddingVector exposes pgvector <=> cosine_distance for PostgreSQL queries."""
+    from sqlalchemy.dialects import postgresql
+
+    expr = Garment.embedding.cosine_distance([0.0] * 768)
+    sql = str(expr.compile(dialect=postgresql.dialect()))
+    assert "<=>" in sql
+
+
 async def test_live_postgres_pgvector_cosine_similarity() -> None:
     live_pg_url, required = _resolve_live_pgvector_env()
     if not live_pg_url:

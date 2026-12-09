@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.exceptions import DrapeAIError
+from app.core.redis_client import AsyncRedisManager
 
 
 class MaxBodySizeMiddleware:
@@ -66,29 +67,16 @@ class MaxBodySizeMiddleware:
 
 
 class SlidingWindowRateLimiter:
-    """Rate limiter supporting Redis sorted sets with safe in-memory fallback."""
+    """Rate limiter supporting Redis sorted sets with safe in-memory fallback and cooldown recovery."""
 
-    def __init__(self, redis_url: str | None = None) -> None:
+    def __init__(self, redis_url: str | None = None, *, redis_cooldown_seconds: float = 30.0) -> None:
         self.redis_url = redis_url
         self._memory_windows: dict[str, deque[float]] = defaultdict(deque)
         self._lock = asyncio.Lock()
-        self._redis_client: Any = None
-        self._redis_disabled = False
+        self._redis_mgr = AsyncRedisManager(redis_url, cooldown_seconds=redis_cooldown_seconds)
 
     async def _get_redis(self) -> Any:
-        if self._redis_disabled or not self.redis_url:
-            return None
-        if self._redis_client is None:
-            try:
-                import redis.asyncio as aioredis
-
-                client = aioredis.from_url(self.redis_url, decode_responses=True, socket_connect_timeout=0.5)
-                await client.ping()
-                self._redis_client = client
-            except Exception:
-                self._redis_disabled = True
-                return None
-        return self._redis_client
+        return await self._redis_mgr.get_client()
 
     async def check(self, key: str, limit: int, window_seconds: int = 60) -> None:
         now = time.time()
@@ -113,7 +101,7 @@ class SlidingWindowRateLimiter:
             except DrapeAIError:
                 raise
             except Exception:
-                self._redis_disabled = True
+                self._redis_mgr.mark_failure()
 
         async with self._lock:
             dq = self._memory_windows[key]
@@ -130,6 +118,7 @@ class SlidingWindowRateLimiter:
 
     def reset(self) -> None:
         self._memory_windows.clear()
+        self._redis_mgr.reset()
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
@@ -148,3 +137,29 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             return response
         finally:
             request_id_ctx.reset(token)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Applies baseline defensive HTTP security headers and no-store cache control on sensitive routes."""
+
+    def __init__(self, app: Any, *, environment: str, api_prefix: str = "/v1") -> None:
+        super().__init__(app)
+        self._is_prod = environment in {"staging", "production"}
+        prefix = api_prefix.rstrip("/")
+        self._no_store_prefixes = (f"{prefix}/auth/", f"{prefix}/users/me/export")
+        self._docs_paths = {f"{prefix}/docs", f"{prefix}/redoc", f"{prefix}/docs/oauth2-redirect"}
+
+    async def dispatch(self, request: Request, call_next: Any) -> Any:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+        if request.url.path not in self._docs_paths:
+            response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        if self._is_prod:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if any(request.url.path.startswith(p) for p in self._no_store_prefixes):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
+        return response

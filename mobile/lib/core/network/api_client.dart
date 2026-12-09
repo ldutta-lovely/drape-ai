@@ -57,6 +57,13 @@ class DrapeApiClient {
     return body;
   }
 
+  Future<Map<String, dynamic>> authProviders() async {
+    final resp = await _http.get(
+      Uri.parse('$baseUrl/auth/providers'),
+    );
+    return _decodeResponse(resp);
+  }
+
   Future<Map<String, dynamic>> issueDevToken({
     required String email,
     required String displayName,
@@ -69,6 +76,27 @@ class DrapeApiClient {
     final data = _decodeResponse(resp);
     setBearerToken(data['access_token'] as String);
     return data;
+  }
+
+  Future<Map<String, dynamic>> createWsTicket(String scanId) async {
+    final resp = await _http.post(
+      Uri.parse('$baseUrl/auth/ws-ticket'),
+      headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+      body: jsonEncode({'scan_id': scanId}),
+    );
+    return _decodeResponse(resp);
+  }
+
+  Future<Map<String, dynamic>> logout() async {
+    try {
+      final resp = await _http.post(
+        Uri.parse('$baseUrl/auth/logout'),
+        headers: _authHeaders(),
+      );
+      return _decodeResponse(resp);
+    } finally {
+      setBearerToken(null);
+    }
   }
 
   Future<Map<String, dynamic>> submitConsent({

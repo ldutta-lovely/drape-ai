@@ -11,9 +11,9 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
-from app.api.deps import get_rate_limiter
+from app.api.deps import get_auth_state_store, get_rate_limiter
 from app.core.config import Settings, get_settings
-from app.db.session import configure_engines, init_db_schema
+from app.db.session import configure_engines, dispose_engines, init_db_schema
 from app.main import create_app
 
 
@@ -65,11 +65,14 @@ async def client(test_settings: Settings) -> AsyncIterator[AsyncClient]:
     configure_engines(test_settings)
     await init_db_schema()
     get_rate_limiter(test_settings).reset()
+    get_auth_state_store(test_settings).reset()
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
         yield ac
 
     get_rate_limiter(test_settings).reset()
+    get_auth_state_store(test_settings).reset()
+    await dispose_engines()
     get_settings.cache_clear()
 
 

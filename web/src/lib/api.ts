@@ -1,6 +1,7 @@
 import type {
   ApiErrorEnvelope,
   AuthenticatedUserResponse,
+  AuthProvidersResponse,
   BuildOutfitRequest,
   ConsentRequest,
   ConsentResponse,
@@ -9,6 +10,7 @@ import type {
   DevTokenRequest,
   FeedbackAction,
   HealthResponse,
+  LogoutResponse,
   OutfitFeedbackResponse,
   OutfitListResponse,
   OutfitResponse,
@@ -17,14 +19,23 @@ import type {
   SaveToWardrobeRequest,
   ScanListResponse,
   ScanResponse,
+  SessionResponse,
   TokenResponse,
   UserMeResponse,
   WardrobeGarmentListResponse,
   WardrobeGarmentResponse,
+  WardrobeGarmentUpdateRequest,
   WardrobeOutfitsRequest,
   WardrobeResponse,
+  WsTicketResponse,
 } from '../types/api';
-import { loadStoredApiOrigin } from './storage';
+import { COOKIE_SESSION_SENTINEL, loadStoredApiOrigin } from './storage';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 export class DrapeApiError extends Error {
   readonly status: number;
@@ -99,13 +110,16 @@ async function requestJson<T>(
     body?: unknown;
     formData?: FormData;
     headers?: Record<string, string>;
+    timeoutMs?: number;
+    signal?: AbortSignal;
   } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {
+    'X-Requested-With': 'DrapeAI-Web',
     ...(options.headers || {}),
   };
 
-  if (options.token) {
+  if (options.token && options.token !== COOKIE_SESSION_SENTINEL) {
     headers.Authorization = `Bearer ${options.token}`;
   }
 
@@ -117,14 +131,48 @@ async function requestJson<T>(
     fetchBody = JSON.stringify(options.body);
   }
 
-  const res = await fetch(`${getApiBasePrefix()}${path}`, {
-    method: options.method || 'GET',
-    headers,
-    body: fetchBody,
-  });
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timeoutMs = options.timeoutMs ?? 25000;
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBasePrefix()}${path}`, {
+      method: options.method || 'GET',
+      headers,
+      body: fetchBody,
+      credentials: 'include',
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new DrapeApiError('Request timed out or was cancelled.', 408, 'REQUEST_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', onExternalAbort);
+  }
 
   if (!res.ok) {
-    throw await parseErrorResponse(res);
+    const err = await parseErrorResponse(res);
+    if (
+      res.status === 401 &&
+      options.token &&
+      path !== '/auth/logout' &&
+      path !== '/auth/session'
+    ) {
+      unauthorizedHandler?.();
+    }
+    throw err;
   }
 
   if (res.status === 204) {
@@ -148,6 +196,32 @@ export const drapeApi = {
 
   authMe(token: string): Promise<AuthenticatedUserResponse> {
     return requestJson<AuthenticatedUserResponse>('/auth/me', { token });
+  },
+
+  authProviders(): Promise<AuthProvidersResponse> {
+    return requestJson<AuthProvidersResponse>('/auth/providers');
+  },
+
+  createSession(token: string): Promise<SessionResponse> {
+    return requestJson<SessionResponse>('/auth/session', {
+      method: 'POST',
+      token,
+    });
+  },
+
+  createWsTicket(token: string, scanId: string): Promise<WsTicketResponse> {
+    return requestJson<WsTicketResponse>('/auth/ws-ticket', {
+      method: 'POST',
+      token,
+      body: { scan_id: scanId },
+    });
+  },
+
+  logout(token: string): Promise<LogoutResponse> {
+    return requestJson<LogoutResponse>('/auth/logout', {
+      method: 'POST',
+      token,
+    });
   },
 
   getMe(token: string): Promise<UserMeResponse> {
@@ -193,6 +267,7 @@ export const drapeApi = {
       notes?: string;
       saveToWardrobe?: boolean;
       idempotencyKey?: string;
+      signal?: AbortSignal;
     },
   ): Promise<ScanResponse> {
     const fd = new FormData();
@@ -215,6 +290,8 @@ export const drapeApi = {
       token,
       formData: fd,
       headers,
+      timeoutMs: 60000,
+      signal: payload.signal,
     });
   },
 
@@ -276,6 +353,18 @@ export const drapeApi = {
     });
   },
 
+  updateWardrobeGarment(
+    token: string,
+    garmentId: string,
+    payload: WardrobeGarmentUpdateRequest,
+  ): Promise<WardrobeGarmentResponse> {
+    return requestJson<WardrobeGarmentResponse>(`/wardrobes/garments/${encodeURIComponent(garmentId)}`, {
+      method: 'PATCH',
+      token,
+      body: payload,
+    });
+  },
+
   removeGarmentFromWardrobe(token: string, garmentId: string): Promise<void> {
     return requestJson<void>(`/wardrobes/garments/${encodeURIComponent(garmentId)}`, {
       method: 'DELETE',
@@ -321,9 +410,9 @@ export const drapeApi = {
 
 /**
  * Subscribe to live scan DEEP-pass updates.
- * Prefers WebSocket (/v1/ws/scans/{id}?token=...) because browser EventSource
- * cannot attach Authorization headers, and falls back to short-interval polling
- * if the WebSocket fails or drops before terminal completion.
+ * Exchanges the Bearer token for a short-lived, single-use, scan-scoped ticket
+ * before opening `/v1/ws/scans/{id}?ticket=...`, so long-lived JWTs never appear
+ * in WebSocket URLs or server access logs, with polling fallback if WS drops.
  */
 export function subscribeToScanUpdates(
   scanId: string,
@@ -370,45 +459,51 @@ export function subscribeToScanUpdates(
     }, 600);
   };
 
-  try {
-    const storedOrigin = loadStoredApiOrigin().replace(/\/+$/, '');
-    const httpBase = storedOrigin || window.location.origin;
-    const wsBase = httpBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
-    const wsUrl = `${wsBase}/v1/ws/scans/${encodeURIComponent(scanId)}?token=${encodeURIComponent(token)}`;
-    ws = new WebSocket(wsUrl);
+  void (async () => {
+    try {
+      const { ticket } = await drapeApi.createWsTicket(token, scanId);
+      if (cancelled || terminalReached) return;
+      const storedOrigin = loadStoredApiOrigin().replace(/\/+$/, '');
+      const httpBase = storedOrigin || window.location.origin;
+      const wsBase = httpBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+      const wsUrl = `${wsBase}/v1/ws/scans/${encodeURIComponent(scanId)}?ticket=${encodeURIComponent(ticket)}`;
+      ws = new WebSocket(wsUrl);
 
-    ws.onmessage = (event) => {
-      if (cancelled) return;
-      try {
-        const payload = JSON.parse(String(event.data)) as ScanResponse & { error?: string };
-        if (payload.error && !payload.scan_id) {
+      ws.onmessage = (event) => {
+        if (cancelled) return;
+        try {
+          const payload = JSON.parse(String(event.data)) as ScanResponse & { error?: string };
+          if (payload.error && !payload.scan_id) {
+            startPolling();
+            return;
+          }
+          handlers.onUpdate(payload);
+          if (payload.status === 'completed' || payload.status === 'failed') {
+            terminalReached = true;
+            ws?.close();
+          }
+        } catch {
+          // Ignore malformed frame and rely on poll fallback
+        }
+      };
+
+      ws.onerror = () => {
+        if (!cancelled && !terminalReached) {
           startPolling();
-          return;
         }
-        handlers.onUpdate(payload);
-        if (payload.status === 'completed' || payload.status === 'failed') {
-          terminalReached = true;
-          ws?.close();
-        }
-      } catch {
-        // Ignore malformed frame and rely on poll fallback
-      }
-    };
+      };
 
-    ws.onerror = () => {
+      ws.onclose = () => {
+        if (!cancelled && !terminalReached) {
+          startPolling();
+        }
+      };
+    } catch {
       if (!cancelled && !terminalReached) {
         startPolling();
       }
-    };
-
-    ws.onclose = () => {
-      if (!cancelled && !terminalReached) {
-        startPolling();
-      }
-    };
-  } catch {
-    startPolling();
-  }
+    }
+  })();
 
   return stopAll;
 }

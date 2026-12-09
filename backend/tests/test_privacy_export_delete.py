@@ -54,8 +54,15 @@ async def test_data_export_and_account_purge(client: AsyncClient) -> None:
     media_resp = await client.get(signed_primary)
     assert media_resp.status_code == 404
 
-    # Re-authenticating creates a clean blank account with zero prior data
-    export_after = await client.get("/v1/users/me/export", headers=headers)
+    # Old JWT belonging to the deleted account is immediately rejected
+    stale_after = await client.get("/v1/users/me/export", headers=headers)
+    assert stale_after.status_code == 401
+
+    # Fresh re-authentication creates a clean blank account with zero prior data
+    reauth_resp = await client.post("/v1/auth/dev-token", json={"email": "zoya@drapeai.app", "display_name": "Zoya"})
+    assert reauth_resp.status_code == 200
+    fresh_headers = {"Authorization": f"Bearer {reauth_resp.json()['access_token']}"}
+    export_after = await client.get("/v1/users/me/export", headers=fresh_headers)
     assert export_after.status_code == 200
     assert export_after.json()["scans"] == []
     assert export_after.json()["garments"] == []

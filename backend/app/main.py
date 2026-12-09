@@ -13,8 +13,8 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.observability import init_sentry
-from app.core.rate_limit import MaxBodySizeMiddleware, RequestContextMiddleware
-from app.db.session import configure_engines, init_db_schema
+from app.core.rate_limit import MaxBodySizeMiddleware, RequestContextMiddleware, SecurityHeadersMiddleware
+from app.db.session import configure_engines, dispose_engines, init_db_schema
 
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
@@ -27,7 +27,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if settings.database_url.startswith("sqlite"):
             await init_db_schema()
-        yield
+        try:
+            yield
+        finally:
+            await dispose_engines()
 
     prefix = settings.api_v1_prefix.rstrip("/")
     app = FastAPI(
@@ -43,8 +46,20 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Requested-With",
+            "Idempotency-Key",
+            "X-Request-ID",
+        ],
+        expose_headers=["X-Request-ID"],
+    )
+    app.add_middleware(
+        SecurityHeadersMiddleware,
+        environment=settings.environment,
+        api_prefix=prefix,
     )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(MaxBodySizeMiddleware, max_bytes=settings.max_request_body_bytes)

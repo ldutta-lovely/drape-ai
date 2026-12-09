@@ -25,15 +25,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import (
-    _get_or_create_user_from_token,
+    authenticate_ws_user,
     enforce_read_rate_limit,
     enforce_scan_rate_limit,
+    enforce_write_rate_limit,
     get_analytics,
     get_current_user,
     get_storage,
-    get_token_for_ws,
 )
 from app.core.config import Settings, get_settings
+from app.core.exceptions import DrapeAIError
 from app.core.observability import AnalyticsClient
 from app.db.models import Scan, User
 from app.db.session import get_async_session_factory, get_db_session
@@ -215,15 +216,17 @@ async def websocket_scan_updates(
     storage: StorageBackend = Depends(get_storage),
 ) -> None:
     try:
-        token = await get_token_for_ws(
-            authorization=websocket.headers.get("authorization"),
-            token=websocket.query_params.get("token"),
-        )
         session_factory = get_async_session_factory()
         async with session_factory() as auth_session:
-            user = await _get_or_create_user_from_token(token, auth_session, settings)
+            user = await authenticate_ws_user(
+                scan_id=scan_id,
+                ticket=websocket.query_params.get("ticket"),
+                authorization=websocket.headers.get("authorization"),
+                session=auth_session,
+                settings=settings,
+            )
             _ = await get_user_scan_or_404(auth_session, scan_id, user.id)
-    except Exception:
+    except DrapeAIError:
         await websocket.close(code=4401)
         return
 
@@ -258,7 +261,7 @@ async def websocket_scan_updates(
         return
 
 
-@router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(enforce_write_rate_limit)])
 async def delete_scan(
     scan_id: str,
     user: User = Depends(get_current_user),

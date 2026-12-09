@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import time
+
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import enforce_read_rate_limit, get_current_user, get_storage
+from app.api.deps import (
+    clear_session_cookie,
+    enforce_read_rate_limit,
+    enforce_write_rate_limit,
+    get_auth_state_store,
+    get_bearer_token,
+    get_current_user,
+    get_storage,
+)
+from app.core.auth_state import AuthStateStore
+from app.core.config import Settings, get_settings
 from app.db.models import Profile, User
 from app.db.session import get_db_session
+from app.providers.auth.jwt_verifier import UnifiedJWTVerifier
 from app.providers.storage.base import StorageBackend
 from app.schemas.consent import (
     ConsentRequest,
@@ -73,7 +86,7 @@ async def get_me(
     )
 
 
-@router.patch("/me/profile", response_model=ProfileResponse)
+@router.patch("/me/profile", response_model=ProfileResponse, dependencies=[Depends(enforce_write_rate_limit)])
 async def update_profile(
     payload: ProfileUpdateRequest,
     user: User = Depends(get_current_user),
@@ -100,7 +113,7 @@ async def update_profile(
     )
 
 
-@router.post("/me/consent", response_model=ConsentResponse)
+@router.post("/me/consent", response_model=ConsentResponse, dependencies=[Depends(enforce_write_rate_limit)])
 async def save_consent(
     payload: ConsentRequest,
     user: User = Depends(get_current_user),
@@ -125,10 +138,21 @@ async def export_me(
     return await export_user_data(session, user)
 
 
-@router.delete("/me", response_model=DeleteAccountResponse)
+@router.delete("/me", response_model=DeleteAccountResponse, dependencies=[Depends(enforce_write_rate_limit)])
 async def delete_me(
+    response: Response,
     user: User = Depends(get_current_user),
+    token: str = Depends(get_bearer_token),
     session: AsyncSession = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
+    settings: Settings = Depends(get_settings),
+    auth_state: AuthStateStore = Depends(get_auth_state_store),
 ) -> DeleteAccountResponse:
-    return await delete_user_account(session, user, storage)
+    external_auth_id = user.external_auth_id
+    claims = UnifiedJWTVerifier(settings).verify_token(token)
+    result = await delete_user_account(session, user, storage)
+    remaining_ttl = (claims.expires_at - int(time.time())) if claims.expires_at else 86400
+    await auth_state.revoke_token(token, ttl_seconds=max(60, remaining_ttl))
+    await auth_state.revoke_user(external_auth_id, revoked_at=int(time.time()))
+    clear_session_cookie(response, settings)
+    return result

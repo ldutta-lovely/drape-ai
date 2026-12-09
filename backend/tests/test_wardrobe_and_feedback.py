@@ -89,7 +89,26 @@ async def test_wardrobe_crud_filters_and_isolation(client: AsyncClient) -> None:
     after_del = await client.get("/v1/wardrobes/garments", headers=headers)
     assert after_del.json()["total"] == 1
 
-    # Cross-user isolation
+    # User tag correction flips prediction to verified and updates taxonomy fields
+    patch_resp = await client.patch(
+        f"/v1/wardrobes/garments/{garment1_id}",
+        headers=headers,
+        json={
+            "primary_fabric": "Chanderi Silk",
+            "garment_type": "kurta",
+            "season": "festive",
+            "notes": "Confirmed weave from handloom label",
+        },
+    )
+    assert patch_resp.status_code == 200
+    patched = patch_resp.json()
+    assert patched["primary_fabric"] == "chanderi_silk"
+    assert patched["season"] == "festive"
+    assert patched["is_estimated"] is False
+    assert patched["fabric_confidence"] == 1.0
+    assert patched["notes"] == "Confirmed weave from handloom label"
+
+    # Cross-user isolation (save & patch)
     other = await create_user_and_consent(client, email="other2@drapeai.app")
     other_headers = {"Authorization": f"Bearer {other['token']}"}
     forbidden = await client.post(
@@ -98,6 +117,12 @@ async def test_wardrobe_crud_filters_and_isolation(client: AsyncClient) -> None:
         json={"garment_id": garment1_id},
     )
     assert forbidden.status_code == 404
+    forbidden_patch = await client.patch(
+        f"/v1/wardrobes/garments/{garment1_id}",
+        headers=other_headers,
+        json={"primary_fabric": "cotton"},
+    )
+    assert forbidden_patch.status_code == 404
 
 
 async def test_outfits_from_wardrobe_builder_and_feedback_reranking(client: AsyncClient) -> None:

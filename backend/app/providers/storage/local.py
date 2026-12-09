@@ -23,11 +23,13 @@ class LocalSignedStorageBackend(StorageBackend):
 
     def _safe_path(self, object_key: str) -> Path:
         clean_key = object_key.lstrip("/").replace("\\", "/")
-        if not clean_key or ".." in Path(clean_key).parts:
+        if not clean_key or "\x00" in clean_key or ".." in Path(clean_key).parts:
             raise DrapeAIError("INVALID_OBJECT_KEY", "Invalid storage object key.", status.HTTP_400_BAD_REQUEST)
         target = (self.base_dir / clean_key).resolve()
-        if not str(target).startswith(str(self.base_dir)):
-            raise DrapeAIError("INVALID_OBJECT_KEY", "Storage key escapes base directory.", status.HTTP_400_BAD_REQUEST)
+        try:
+            target.relative_to(self.base_dir)
+        except ValueError as exc:
+            raise DrapeAIError("INVALID_OBJECT_KEY", "Storage key escapes base directory.", status.HTTP_400_BAD_REQUEST) from exc
         return target
 
     def put_bytes(self, object_key: str, data: bytes, content_type: str = "application/octet-stream") -> str:

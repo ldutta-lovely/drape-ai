@@ -15,6 +15,16 @@ class EmbeddingVector(TypeDecorator[list[float]]):
     impl = JSON
     cache_ok = True
 
+    class comparator_factory(TypeDecorator.Comparator[list[float]]):
+        """Expose pgvector distance operators on TypeDecorator expressions."""
+
+        def cosine_distance(self, other: Any) -> Any:
+            from pgvector.sqlalchemy import Vector
+            from sqlalchemy import type_coerce
+
+            vec_type = Vector(self.type.dim)
+            return vec_type.comparator_factory(type_coerce(self.expr, vec_type)).cosine_distance(other)
+
     def __init__(self, dim: int = 768) -> None:
         super().__init__()
         self.dim = dim

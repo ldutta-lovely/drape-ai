@@ -1,7 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { drapeApi, DrapeApiError } from '../lib/api';
-import { loadStoredToken, saveStoredToken } from '../lib/storage';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { drapeApi, DrapeApiError, setUnauthorizedHandler } from '../lib/api';
+import { completeSupabaseOAuthCallbackIfPresent } from '../lib/idp';
+import { COOKIE_SESSION_SENTINEL, clearLegacyStoredTokens, saveStoredToken } from '../lib/storage';
 import type {
+  AuthProvidersResponse,
   ConsentRequest,
   HealthResponse,
   ProfileUpdateRequest,
@@ -12,6 +14,7 @@ interface AuthContextValue {
   token: string | null;
   user: UserMeResponse | null;
   health: HealthResponse | null;
+  authProviders: AuthProvidersResponse | null;
   isLoading: boolean;
   isBusy: boolean;
   error: string | null;
@@ -32,22 +35,36 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => loadStoredToken());
+  const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserMeResponse | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [authProviders, setAuthProviders] = useState<AuthProvidersResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const hasActiveSessionRef = useRef(false);
+  hasActiveSessionRef.current = Boolean(token && user);
 
   const clearError = useCallback(() => setError(null), []);
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (!hasActiveSessionRef.current) return;
+      clearLegacyStoredTokens();
+      setToken(null);
+      setUser(null);
+      setError('Your session expired. Please sign in again.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   const refreshHealth = useCallback(async () => {
-    try {
-      const res = await drapeApi.health();
-      setHealth(res);
-    } catch {
-      setHealth(null);
-    }
+    const [healthRes, providersRes] = await Promise.allSettled([
+      drapeApi.health(),
+      drapeApi.authProviders(),
+    ]);
+    setHealth(healthRes.status === 'fulfilled' ? healthRes.value : null);
+    setAuthProviders(providersRes.status === 'fulfilled' ? providersRes.value : null);
   }, []);
 
   const fetchUser = useCallback(async (activeToken: string) => {
@@ -60,19 +77,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await fetchUser(token);
   }, [token, fetchUser]);
 
+  const establishSession = useCallback(async (accessToken: string) => {
+    clearLegacyStoredTokens();
+    await drapeApi.createSession(accessToken);
+    try {
+      const cookieMe = await drapeApi.getMe(COOKIE_SESSION_SENTINEL);
+      setUser(cookieMe);
+      setToken(COOKIE_SESSION_SENTINEL);
+      return;
+    } catch {
+      // Fallback for cross-origin dev overrides where third-party cookies may be blocked:
+      // keep token strictly in React memory (never persisted to Web Storage).
+    }
+    const me = await drapeApi.getMe(accessToken);
+    setUser(me);
+    setToken(accessToken);
+  }, []);
+
   useEffect(() => {
     let active = true;
+    clearLegacyStoredTokens();
     (async () => {
       await refreshHealth();
-      if (!token) {
-        if (active) setIsLoading(false);
-        return;
-      }
       try {
-        await fetchUser(token);
+        const oauthToken = await completeSupabaseOAuthCallbackIfPresent();
+        if (oauthToken && active) {
+          await establishSession(oauthToken);
+          return;
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'OAuth sign-in failed.');
+        }
+      }
+
+      try {
+        const me = await drapeApi.getMe(COOKIE_SESSION_SENTINEL);
+        if (active) {
+          setToken(COOKIE_SESSION_SENTINEL);
+          setUser(me);
+        }
       } catch {
-        // Token expired or backend DB reset: drop stale token cleanly
-        saveStoredToken(null);
+        // No active HttpOnly cookie session
         if (active) {
           setToken(null);
           setUser(null);
@@ -84,7 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [token, fetchUser, refreshHealth]);
+  }, [refreshHealth, establishSession]);
 
   const signInDev = useCallback(
     async (email: string, displayName: string) => {
@@ -92,9 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setError(null);
       try {
         const tok = await drapeApi.createDevToken({ email, display_name: displayName });
-        saveStoredToken(tok.access_token);
-        setToken(tok.access_token);
-        await fetchUser(tok.access_token);
+        await establishSession(tok.access_token);
       } catch (err) {
         const msg = err instanceof DrapeApiError ? err.message : 'Unable to sign in with dev token.';
         setError(msg);
@@ -103,7 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsBusy(false);
       }
     },
-    [fetchUser],
+    [establishSession],
   );
 
   const signInWithToken = useCallback(
@@ -116,9 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsBusy(true);
       setError(null);
       try {
-        await fetchUser(clean);
-        saveStoredToken(clean);
-        setToken(clean);
+        await establishSession(clean);
       } catch (err) {
         const msg = err instanceof DrapeApiError ? err.message : 'Token verification failed.';
         setError(msg);
@@ -127,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsBusy(false);
       }
     },
-    [fetchUser],
+    [establishSession],
   );
 
   const saveConsent = useCallback(
@@ -168,12 +210,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [token, fetchUser],
   );
 
-  const signOut = useCallback(() => {
+  const clearSessionState = useCallback(() => {
     saveStoredToken(null);
     setToken(null);
     setUser(null);
     setError(null);
   }, []);
+
+  const signOut = useCallback(() => {
+    if (token) {
+      void drapeApi.logout(token).catch(() => {
+        // Best-effort server revocation; client token is cleared immediately either way
+      });
+    }
+    clearSessionState();
+  }, [token, clearSessionState]);
 
   const deleteAccount = useCallback(async () => {
     if (!token) return;
@@ -181,7 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       await drapeApi.deleteAccount(token);
-      signOut();
+      clearSessionState();
     } catch (err) {
       const msg = err instanceof DrapeApiError ? err.message : 'Failed to purge account.';
       setError(msg);
@@ -189,7 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsBusy(false);
     }
-  }, [token, signOut]);
+  }, [token, clearSessionState]);
 
   const hasEssentialConsent = Boolean(user?.latest_consent?.essential_processing);
   const mlTrainingOptIn = Boolean(user?.latest_consent?.ml_training_opt_in);
@@ -201,6 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         token,
         user,
         health,
+        authProviders,
         isLoading,
         isBusy,
         error,

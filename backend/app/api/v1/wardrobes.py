@@ -5,7 +5,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import enforce_read_rate_limit, get_current_user, get_storage
+from app.api.deps import (
+    enforce_read_rate_limit,
+    enforce_write_rate_limit,
+    get_current_user,
+    get_storage,
+)
 from app.core.config import Settings, get_settings
 from app.db.models import User
 from app.db.session import get_db_session
@@ -14,6 +19,7 @@ from app.schemas.wardrobe import (
     SaveToWardrobeRequest,
     WardrobeGarmentListResponse,
     WardrobeGarmentResponse,
+    WardrobeGarmentUpdateRequest,
     WardrobeResponse,
 )
 from app.services.wardrobe_service import (
@@ -21,6 +27,7 @@ from app.services.wardrobe_service import (
     list_wardrobe_garments,
     remove_garment_from_wardrobe,
     save_garment_to_wardrobe,
+    update_wardrobe_garment,
 )
 
 router = APIRouter(prefix="/wardrobes", tags=["wardrobes"])
@@ -66,7 +73,12 @@ async def get_wardrobe_garments(
     return WardrobeGarmentListResponse(items=items, total=total)
 
 
-@router.post("/garments", response_model=WardrobeGarmentResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/garments",
+    response_model=WardrobeGarmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 async def add_garment_to_wardrobe(
     payload: SaveToWardrobeRequest,
     user: User = Depends(get_current_user),
@@ -85,7 +97,34 @@ async def add_garment_to_wardrobe(
     )
 
 
-@router.delete("/garments/{garment_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.patch(
+    "/garments/{garment_id}",
+    response_model=WardrobeGarmentResponse,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
+async def patch_wardrobe_garment(
+    garment_id: str,
+    payload: WardrobeGarmentUpdateRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    storage: StorageBackend = Depends(get_storage),
+) -> WardrobeGarmentResponse:
+    return await update_wardrobe_garment(
+        session=session,
+        user_id=user.id,
+        garment_id=garment_id,
+        payload=payload,
+        storage=storage,
+        settings=settings,
+    )
+
+
+@router.delete(
+    "/garments/{garment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 async def delete_garment_from_wardrobe(
     garment_id: str,
     user: User = Depends(get_current_user),

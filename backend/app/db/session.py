@@ -103,3 +103,16 @@ async def init_db_schema() -> None:
     engine = get_async_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+
+async def dispose_engines() -> None:
+    """Dispose async and sync SQLAlchemy connection pools cleanly on shutdown."""
+    global _async_engine, _async_session_factory, _sync_engine, _sync_session_factory
+    if _async_engine is not None:
+        await _async_engine.dispose()
+        _async_engine = None
+        _async_session_factory = None
+    if _sync_engine is not None:
+        _sync_engine.dispose()
+        _sync_engine = None
+        _sync_session_factory = None

@@ -112,3 +112,24 @@ def test_pseudo_label_directory_and_resume_loads_into_stage_b(tmp_path: Path) ->
     # Draft CSV is directly readable by Stage B dataset loader
     samples = load_garment_samples(out_csv, image_root=raw_dir)
     assert len(samples) == 2
+
+
+def test_pseudo_label_runs_without_backend_installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import builtins
+
+    real_import = builtins.__import__
+
+    def _block_backend_import(name, globals=None, locals=None, fromlist=(), level=0):  # type: ignore[no-untyped-def]
+        if name == "app" or name.startswith("app."):
+            raise ImportError("Simulated standalone ML environment without backend")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", _block_backend_import)
+    raw_dir = tmp_path / "raw_standalone"
+    raw_dir.mkdir(parents=True)
+    (raw_dir / "kurta_01.png").write_bytes(_garment_on_studio_bg_bytes(garment_rgb=(32, 54, 112), accent_rgb=None))
+
+    out_csv = tmp_path / "standalone.csv"
+    summary = pseudo_label_directory(input_dir=raw_dir, output_csv=out_csv, vlm_provider="mock")
+    assert summary["total_rows"] == 1
+    assert summary["newly_labeled"] == 1

@@ -48,7 +48,9 @@ export function AppShell({ activeTab, onTabChange, children }: AppShellProps) {
                 </span>
                 <span className="hidden rounded-full border border-[#DFD4C2] bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#5C6577] sm:inline-block">
                   {health
-                    ? `${health.llm_provider} · ${health.storage}`
+                    ? health.llm_provider && health.storage
+                      ? `${health.llm_provider} · ${health.storage}`
+                      : `v${health.version}`
                     : 'connecting...'}
                 </span>
               </div>

@@ -14,7 +14,7 @@ from app.db.models import Garment, Outfit, OutfitFeedback, Wardrobe
 from app.providers.storage.base import StorageBackend
 from app.schemas.garment import ColorItem
 from app.schemas.outfit import OutfitListResponse
-from app.schemas.wardrobe import WardrobeGarmentResponse, WardrobeResponse
+from app.schemas.wardrobe import WardrobeGarmentResponse, WardrobeGarmentUpdateRequest, WardrobeResponse
 from app.services.outfit_engine import (
     FeedbackPreferenceProfile,
     OutfitEngine,
@@ -77,7 +77,7 @@ def garment_to_wardrobe_schema(
         care_guidance=garment.care_guidance or {},
         image_urls=signed_urls,
         notes=garment.notes,
-        is_estimated=True,
+        is_estimated=not bool(fab.get("user_corrected")),
         created_at=garment.created_at,
     )
 
@@ -206,6 +206,51 @@ async def remove_garment_from_wardrobe(session: AsyncSession, user_id: str, garm
         raise DrapeAIError("GARMENT_NOT_FOUND", "Garment not found in wardrobe.", status.HTTP_404_NOT_FOUND)
     garment.is_in_wardrobe = False
     await session.commit()
+
+
+def _normalize_taxonomy_tag(value: str) -> str:
+    return value.strip().lower().replace(" ", "_")
+
+
+async def update_wardrobe_garment(
+    *,
+    session: AsyncSession,
+    user_id: str,
+    garment_id: str,
+    payload: WardrobeGarmentUpdateRequest,
+    storage: StorageBackend,
+    settings: Settings,
+) -> WardrobeGarmentResponse:
+    """Apply user-verified corrections to garment/fabric tags for improved styling & future training."""
+    stmt = select(Garment).where(Garment.id == garment_id, Garment.user_id == user_id)
+    garment = (await session.execute(stmt)).scalar_one_or_none()
+    if garment is None:
+        raise DrapeAIError("GARMENT_NOT_FOUND", "Garment not found.", status.HTTP_404_NOT_FOUND)
+
+    corrected = False
+    for attr in ("garment_type", "cultural_category", "pattern", "style", "formality", "season"):
+        val = getattr(payload, attr)
+        if val is not None:
+            setattr(garment, attr, _normalize_taxonomy_tag(val))
+            corrected = True
+
+    if payload.primary_fabric is not None:
+        garment.fabric_pred = {
+            **(garment.fabric_pred or {}),
+            "primary_fabric": _normalize_taxonomy_tag(payload.primary_fabric),
+            "user_corrected": True,
+        }
+        garment.fabric_confidence = 1.0
+        corrected = True
+    elif corrected:
+        garment.fabric_pred = {**(garment.fabric_pred or {}), "user_corrected": True}
+
+    if payload.notes is not None:
+        garment.notes = payload.notes.strip() or None
+
+    await session.commit()
+    await session.refresh(garment)
+    return garment_to_wardrobe_schema(garment, storage, settings)
 
 
 async def load_feedback_profile(session: AsyncSession, user_id: str) -> FeedbackPreferenceProfile:

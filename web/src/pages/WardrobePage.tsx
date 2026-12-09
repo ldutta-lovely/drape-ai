@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Check,
   Loader2,
+  Pencil,
   RefreshCw,
   Search,
   Shirt,
   Sparkles,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { ConfidenceBadge } from '../components/ConfidenceBadge';
 import { OutfitCard } from '../components/OutfitCard';
@@ -36,6 +39,23 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
   const [ownOutfits, setOwnOutfits] = useState<OutfitResponse[]>([]);
   const [feedbackApplied, setFeedbackApplied] = useState(false);
   const [anchorName, setAnchorName] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    garment_type: string;
+    primary_fabric: string;
+    pattern: string;
+    formality: string;
+    season: string;
+    notes: string;
+  }>({
+    garment_type: '',
+    primary_fabric: '',
+    pattern: '',
+    formality: '',
+    season: '',
+    notes: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadGarments = useCallback(async () => {
     if (!token) return;
@@ -116,6 +136,45 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     loadGarments();
+  };
+
+  const startEdit = (garment: WardrobeGarmentResponse) => {
+    setEditingId(garment.id);
+    setEditDraft({
+      garment_type: garment.garment_type,
+      primary_fabric: garment.primary_fabric,
+      pattern: garment.pattern,
+      formality: garment.formality,
+      season: garment.season,
+      notes: garment.notes || '',
+    });
+  };
+
+  const handleSaveEdit = async (garmentId: string) => {
+    if (!token) return;
+    setSavingEdit(true);
+    try {
+      const updated = await drapeApi.updateWardrobeGarment(token, garmentId, {
+        garment_type: editDraft.garment_type.trim() || undefined,
+        primary_fabric: editDraft.primary_fabric.trim() || undefined,
+        pattern: editDraft.pattern.trim() || undefined,
+        formality: editDraft.formality.trim() || undefined,
+        season: editDraft.season.trim() || undefined,
+        notes: editDraft.notes,
+      });
+      setGarments((prev) => {
+        const next = prev.map((item) => (item.id === garmentId ? updated : item));
+        onGarmentsSynced?.(next);
+        return next;
+      });
+      setEditingId(null);
+      pushToast('Updated garment tags — future styling & matches will use your corrections.', 'success');
+    } catch (err) {
+      const msg = err instanceof DrapeApiError ? err.message : 'Failed to update garment tags.';
+      pushToast(msg, 'error');
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   return (
@@ -343,6 +402,90 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
                     </p>
                   )}
 
+                  {editingId === g.id && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-[#DFD4C2] bg-[#FAF7F2] p-3 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="text-[10px] font-semibold text-[#5C6577] uppercase">Garment</span>
+                          <input
+                            type="text"
+                            maxLength={64}
+                            value={editDraft.garment_type}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, garment_type: e.target.value }))}
+                            className="mt-0.5 w-full rounded-lg border border-[#DFD4C2] bg-white px-2 py-1 text-xs text-[#1E2D4C]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[10px] font-semibold text-[#5C6577] uppercase">Fabric</span>
+                          <input
+                            type="text"
+                            maxLength={64}
+                            value={editDraft.primary_fabric}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, primary_fabric: e.target.value }))}
+                            className="mt-0.5 w-full rounded-lg border border-[#DFD4C2] bg-white px-2 py-1 text-xs text-[#1E2D4C]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[10px] font-semibold text-[#5C6577] uppercase">Season</span>
+                          <select
+                            value={editDraft.season}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, season: e.target.value }))}
+                            className="mt-0.5 w-full rounded-lg border border-[#DFD4C2] bg-white px-2 py-1 text-xs text-[#1E2D4C]"
+                          >
+                            <option value="all_season">All Season</option>
+                            <option value="summer">Summer</option>
+                            <option value="monsoon">Monsoon</option>
+                            <option value="winter">Winter</option>
+                            <option value="festive">Festive</option>
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-[10px] font-semibold text-[#5C6577] uppercase">Formality</span>
+                          <select
+                            value={editDraft.formality}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, formality: e.target.value }))}
+                            className="mt-0.5 w-full rounded-lg border border-[#DFD4C2] bg-white px-2 py-1 text-xs text-[#1E2D4C]"
+                          >
+                            <option value="casual">Casual</option>
+                            <option value="smart_casual">Smart Casual</option>
+                            <option value="formal">Formal</option>
+                            <option value="festive">Festive</option>
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block">
+                        <span className="text-[10px] font-semibold text-[#5C6577] uppercase">Notes</span>
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={editDraft.notes}
+                          onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
+                          placeholder="Fit, weave, or tailoring notes..."
+                          className="mt-0.5 w-full rounded-lg border border-[#DFD4C2] bg-white px-2 py-1 text-xs text-[#1E2D4C]"
+                        />
+                      </label>
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#DFD4C2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5C6577]"
+                        >
+                          <X className="h-3 w-3" />
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingEdit}
+                          onClick={() => handleSaveEdit(g.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#1E2D4C] px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                        >
+                          <Check className="h-3 w-3" />
+                          {savingEdit ? 'Saving...' : 'Save'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="mt-auto flex items-center justify-between gap-2 border-t border-[#EDE6DA] pt-3">
                     <button
                       type="button"
@@ -354,14 +497,24 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
                       <span>Style With This</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleRemove(g.id)}
-                      title="Remove from wardrobe"
-                      className="rounded-lg p-1.5 text-[#5C6577] transition hover:bg-red-50 hover:text-red-700"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => (editingId === g.id ? setEditingId(null) : startEdit(g))}
+                        title="Correct garment & fabric tags"
+                        className="rounded-lg p-1.5 text-[#5C6577] transition hover:bg-[#FAF7F2] hover:text-[#1E2D4C]"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(g.id)}
+                        title="Remove from wardrobe"
+                        className="rounded-lg p-1.5 text-[#5C6577] transition hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </article>

@@ -39,18 +39,91 @@ def infer_mime_type(path: Path) -> str:
     return "image/jpeg"
 
 
+def _build_standalone_mock_vlm() -> AsyncLLMProviderLike:
+    """Pure-ML fallback mock VLM for environments without backend dependencies installed."""
+    from types import SimpleNamespace
+
+    from drape_ml.interfaces import CareLabelResult
+    from drape_ml.stubs import StubAttributeClassifier, StubFabricClassifier, StubQualityAssessor
+
+    class _StandaloneMockVLM:
+        provider_name = "mock"
+
+        def __init__(self) -> None:
+            self._attrs = StubAttributeClassifier()
+            self._fabric = StubFabricClassifier()
+            self._quality = StubQualityAssessor()
+
+        async def analyze_fast(
+            self,
+            primary_image_bytes: bytes,
+            mime_type: str,
+            context: dict[str, Any] | None = None,
+        ) -> Any:
+            attrs = self._attrs.predict(primary_image_bytes, context=context)
+            fab = self._fabric.predict(primary_image_bytes)
+            return SimpleNamespace(
+                garment_type=attrs.garment_type,
+                rough_fabric=fab.primary_fabric,
+                confidence=round((attrs.confidence + fab.confidence) / 2.0, 3),
+                pattern=attrs.pattern,
+                formality=attrs.formality,
+                season=attrs.season,
+            )
+
+        async def analyze_deep(
+            self,
+            primary_image_bytes: bytes,
+            mime_type: str,
+            macro_image_bytes: bytes | None,
+            label_image_bytes: bytes | None,
+            fast_output: Any,
+            ocr_data: dict[str, Any] | None,
+            context: dict[str, Any] | None = None,
+        ) -> Any:
+            attrs = self._attrs.predict(primary_image_bytes, context=context)
+            label_obj = CareLabelResult(**ocr_data) if isinstance(ocr_data, dict) and ocr_data else None
+            fab = self._fabric.predict(primary_image_bytes, macro_image_bytes=macro_image_bytes, label_result=label_obj)
+            qual = self._quality.assess(primary_image_bytes, macro_image_bytes=macro_image_bytes, fabric=fab)
+            blend_ns = [
+                SimpleNamespace(
+                    material=str(item.get("material", fab.primary_fabric)),
+                    percentage=int(item.get("percentage", 100)),
+                )
+                for item in (fab.blend or [])
+            ]
+            return SimpleNamespace(
+                garment_type=attrs.garment_type,
+                primary_fabric=fab.primary_fabric,
+                fabric_confidence=fab.confidence,
+                pattern=attrs.pattern,
+                formality=attrs.formality,
+                season=attrs.season,
+                blend=blend_ns,
+                quality=qual,
+                provider="mock",
+            )
+
+    return _StandaloneMockVLM()
+
+
 def resolve_llm_provider(provider_name: str | None = None) -> AsyncLLMProviderLike:
     """Instantiate GeminiLLMProvider, ClaudeLLMProvider, or MockLLMProvider from environment config."""
+    selected = (provider_name or os.environ.get("LLM_PROVIDER") or "gemini").strip().lower()
     backend_dir = Path(__file__).resolve().parents[2] / "backend"
     if str(backend_dir) not in sys.path:
         sys.path.insert(0, str(backend_dir))
 
-    from app.core.config import Settings
-    from app.providers.llm.factory import get_llm_provider
+    try:
+        from app.core.config import Settings
+        from app.providers.llm.factory import get_llm_provider
 
-    selected = (provider_name or os.environ.get("LLM_PROVIDER") or "gemini").strip().lower()
-    settings = Settings(llm_provider=selected)  # type: ignore[arg-type]
-    return get_llm_provider(settings)
+        settings = Settings(llm_provider=selected)  # type: ignore[arg-type]
+        return get_llm_provider(settings)
+    except ImportError:
+        if selected == "mock":
+            return _build_standalone_mock_vlm()
+        raise
 
 
 async def score_with_vlm_provider(

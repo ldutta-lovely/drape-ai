@@ -305,16 +305,17 @@ def export_care_symbol_to_onnx(
         t_out = net(dummy).cpu().numpy()
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    export_dummy = torch.randn(2, 1, 32, 32, dtype=torch.float32)
     torch.onnx.export(
         net,
-        (dummy,),
+        (export_dummy,),
         str(output_path),
         input_names=["icon_patches"],
         output_names=["symbol_logits"],
-        dynamic_axes={"icon_patches": {0: "batch"}, "symbol_logits": {0: "batch"}},
-        opset_version=opset_version,
-        do_constant_folding=True,
-        dynamo=False,
+        dynamic_shapes=({0: torch.export.Dim.AUTO},),
+        opset_version=max(18, opset_version),
+        dynamo=True,
+        external_data=False,
     )
     sess = ort.InferenceSession(str(output_path), providers=["CPUExecutionProvider"])
     o_out = sess.run(None, {"icon_patches": dummy.numpy()})[0]

@@ -12,6 +12,9 @@ class AuthClaims:
     auth_provider: str
     email: str | None = None
     display_name: str | None = None
+    issued_at: int | None = None
+    expires_at: int | None = None
+    jti: str | None = None
 
 
 class AuthVerifier(ABC):

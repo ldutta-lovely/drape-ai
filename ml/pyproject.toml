@@ -36,3 +36,5 @@ include = ["drape_ml*", "eval*", "train*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"

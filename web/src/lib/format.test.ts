@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { DrapeApiError, resolveMediaUrl } from './api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DrapeApiError, drapeApi, resolveMediaUrl } from './api';
+import { computePkceChallenge } from './idp';
+import { COOKIE_SESSION_SENTINEL, validateApiOrigin } from './storage';
 import {
   formatBytes,
   formatConfidencePct,
@@ -87,6 +89,58 @@ describe('input quality helpers', () => {
     expect(formatInputQualityIssue('slightly_blurry')).toBe('Slightly Soft Focus');
     expect(formatInputQualityIssue('out_of_domain')).toBe('Non-Garment / OOD');
     expect(formatInputQualityIssue('custom_flag')).toBe('Custom Flag');
+  });
+});
+
+describe('storage origin validation', () => {
+  it('allows https and localhost http origins while rejecting unsafe schemes', () => {
+    expect(validateApiOrigin('')).toBe('');
+    expect(validateApiOrigin('https://api.drapeai.app/')).toBe('https://api.drapeai.app');
+    expect(validateApiOrigin('http://127.0.0.1:8000/')).toBe('http://127.0.0.1:8000');
+    expect(validateApiOrigin('http://localhost:8000')).toBe('http://localhost:8000');
+
+    expect(() => validateApiOrigin('http://evil.example.com')).toThrow(/HTTPS/i);
+    expect(() => validateApiOrigin('javascript:alert(1)')).toThrow();
+    expect(() => validateApiOrigin('https://user:pass@api.drapeai.app')).toThrow(/credentials/i);
+    expect(() => validateApiOrigin('https://api.drapeai.app/custom/path')).toThrow(/origin only/i);
+  });
+
+  it('computes RFC 7636 S256 PKCE code challenge accurately', async () => {
+    const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    await expect(computePkceChallenge(verifier)).resolves.toBe(
+      'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    );
+  });
+});
+
+describe('api transport security', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends credentials=include and anti-CSRF header without leaking cookie sentinel', async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ revoked: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await drapeApi.logout(COOKIE_SESSION_SENTINEL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/v1/auth/logout');
+    expect(init.credentials).toBe('include');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['X-Requested-With']).toBe('DrapeAI-Web');
+    expect(headers.Authorization).toBeUndefined();
+
+    await drapeApi.createSession('raw.jwt.token');
+    const [, sessionInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const sessionHeaders = sessionInit.headers as Record<string, string>;
+    expect(sessionHeaders.Authorization).toBe('Bearer raw.jwt.token');
   });
 });
 

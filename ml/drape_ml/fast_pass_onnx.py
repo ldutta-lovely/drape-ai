@@ -232,16 +232,17 @@ def export_fast_pass_to_onnx(
         torch_outs = [o.cpu().numpy() for o in export_model(dummy)]
 
     output_names = ["garment_logits", "pattern_logits", "formality_logits", "season_logits", "fabric_logits", "embedding"]
+    export_dummy = torch.randn(2, 3, image_size, image_size, dtype=torch.float32)
     torch.onnx.export(
         export_model,
-        (dummy,),
+        (export_dummy,),
         str(output_path),
         input_names=["pixel_values"],
         output_names=output_names,
-        dynamic_axes={"pixel_values": {0: "batch"}, **{name: {0: "batch"} for name in output_names}},
-        opset_version=opset_version,
-        do_constant_folding=True,
-        dynamo=False,
+        dynamic_shapes=({0: torch.export.Dim.AUTO},),
+        opset_version=max(18, opset_version),
+        dynamo=True,
+        external_data=False,
     )
 
     sess = ort.InferenceSession(str(output_path), providers=["CPUExecutionProvider"])

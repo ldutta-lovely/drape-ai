@@ -3,6 +3,35 @@
 
 // ignore_for_file: public_member_api_docs, sort_constructors_first, camel_case_types
 
+class AuthProvidersResponse {
+  final String authProvider;
+  final bool devAuthEnabled;
+  final String? supabaseUrl;
+  final String? supabaseAnonKey;
+  final String? firebaseProjectId;
+  final String? firebaseApiKey;
+
+  const AuthProvidersResponse({
+    required this.authProvider,
+    required this.devAuthEnabled,
+    this.supabaseUrl,
+    this.supabaseAnonKey,
+    this.firebaseProjectId,
+    this.firebaseApiKey,
+  });
+
+  factory AuthProvidersResponse.fromJson(Map<String, dynamic> json) {
+    return AuthProvidersResponse(
+      authProvider: json['auth_provider'] as String,
+      devAuthEnabled: json['dev_auth_enabled'] as bool,
+      supabaseUrl: json['supabase_url'] as String?,
+      supabaseAnonKey: json['supabase_anon_key'] as String?,
+      firebaseProjectId: json['firebase_project_id'] as String?,
+      firebaseApiKey: json['firebase_api_key'] as String?,
+    );
+  }
+}
+
 class AuthenticatedUserResponse {
   final String userId;
   final String? email;
@@ -455,18 +484,20 @@ class HealthResponse {
   final String version;
   final String environment;
   final String database;
-  final String storage;
-  final String llmProvider;
-  final String taskExecutionMode;
+  final String? redis;
+  final String? storage;
+  final String? llmProvider;
+  final String? taskExecutionMode;
 
   const HealthResponse({
     required this.status,
     required this.version,
     required this.environment,
     required this.database,
-    required this.storage,
-    required this.llmProvider,
-    required this.taskExecutionMode,
+    this.redis,
+    this.storage,
+    this.llmProvider,
+    this.taskExecutionMode,
   });
 
   factory HealthResponse.fromJson(Map<String, dynamic> json) {
@@ -475,9 +506,41 @@ class HealthResponse {
       version: json['version'] as String,
       environment: json['environment'] as String,
       database: json['database'] as String,
-      storage: json['storage'] as String,
-      llmProvider: json['llm_provider'] as String,
-      taskExecutionMode: json['task_execution_mode'] as String,
+      redis: json['redis'] as String?,
+      storage: json['storage'] as String?,
+      llmProvider: json['llm_provider'] as String?,
+      taskExecutionMode: json['task_execution_mode'] as String?,
+    );
+  }
+}
+
+class LivenessResponse {
+  final String status;
+  final String version;
+
+  const LivenessResponse({
+    required this.status,
+    required this.version,
+  });
+
+  factory LivenessResponse.fromJson(Map<String, dynamic> json) {
+    return LivenessResponse(
+      status: json['status'] as String,
+      version: json['version'] as String,
+    );
+  }
+}
+
+class LogoutResponse {
+  final bool? revoked;
+
+  const LogoutResponse({
+    this.revoked,
+  });
+
+  factory LogoutResponse.fromJson(Map<String, dynamic> json) {
+    return LogoutResponse(
+      revoked: json['revoked'] as bool?,
     );
   }
 }
@@ -882,6 +945,40 @@ class ScanResponse {
   }
 }
 
+class SessionRequest {
+  final String? accessToken;
+
+  const SessionRequest({
+    this.accessToken,
+  });
+
+  factory SessionRequest.fromJson(Map<String, dynamic> json) {
+    return SessionRequest(
+      accessToken: json['access_token'] as String?,
+    );
+  }
+}
+
+class SessionResponse {
+  final bool? authenticated;
+  final String userId;
+  final String authProvider;
+
+  const SessionResponse({
+    this.authenticated,
+    required this.userId,
+    required this.authProvider,
+  });
+
+  factory SessionResponse.fromJson(Map<String, dynamic> json) {
+    return SessionResponse(
+      authenticated: json['authenticated'] as bool?,
+      userId: json['user_id'] as String,
+      authProvider: json['auth_provider'] as String,
+    );
+  }
+}
+
 class TokenResponse {
   final String accessToken;
   final String? tokenType;
@@ -1045,6 +1142,41 @@ class WardrobeGarmentResponse {
   }
 }
 
+class WardrobeGarmentUpdateRequest {
+  final String? garmentType;
+  final String? culturalCategory;
+  final String? pattern;
+  final String? style;
+  final String? formality;
+  final String? season;
+  final String? primaryFabric;
+  final String? notes;
+
+  const WardrobeGarmentUpdateRequest({
+    this.garmentType,
+    this.culturalCategory,
+    this.pattern,
+    this.style,
+    this.formality,
+    this.season,
+    this.primaryFabric,
+    this.notes,
+  });
+
+  factory WardrobeGarmentUpdateRequest.fromJson(Map<String, dynamic> json) {
+    return WardrobeGarmentUpdateRequest(
+      garmentType: json['garment_type'] as String?,
+      culturalCategory: json['cultural_category'] as String?,
+      pattern: json['pattern'] as String?,
+      style: json['style'] as String?,
+      formality: json['formality'] as String?,
+      season: json['season'] as String?,
+      primaryFabric: json['primary_fabric'] as String?,
+      notes: json['notes'] as String?,
+    );
+  }
+}
+
 class WardrobeOutfitsRequest {
   final String? anchorGarmentId;
   final String? occasion;
@@ -1093,6 +1225,37 @@ class WardrobeResponse {
       isDefault: json['is_default'] as bool,
       garmentCount: (json['garment_count'] as num?)?.toInt(),
       createdAt: json['created_at'] as String,
+    );
+  }
+}
+
+class WsTicketRequest {
+  final String scanId;
+
+  const WsTicketRequest({
+    required this.scanId,
+  });
+
+  factory WsTicketRequest.fromJson(Map<String, dynamic> json) {
+    return WsTicketRequest(
+      scanId: json['scan_id'] as String,
+    );
+  }
+}
+
+class WsTicketResponse {
+  final String ticket;
+  final int expiresIn;
+
+  const WsTicketResponse({
+    required this.ticket,
+    required this.expiresIn,
+  });
+
+  factory WsTicketResponse.fromJson(Map<String, dynamic> json) {
+    return WsTicketResponse(
+      ticket: json['ticket'] as String,
+      expiresIn: (json['expires_in'] as num).toInt(),
     );
   }
 }

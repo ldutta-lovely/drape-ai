@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { AppShell, type NavTab } from './components/AppShell';
 import { AuthScreen } from './components/AuthScreen';
 import { ConsentGate } from './components/ConsentGate';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { drapeApi } from './lib/api';
@@ -79,9 +80,11 @@ function DrapeWorkspace() {
 export default function App() {
   return (
     <ToastProvider>
-      <AuthProvider>
-        <DrapeWorkspace />
-      </AuthProvider>
+      <ErrorBoundary>
+        <AuthProvider>
+          <DrapeWorkspace />
+        </AuthProvider>
+      </ErrorBoundary>
     </ToastProvider>
   );
 }

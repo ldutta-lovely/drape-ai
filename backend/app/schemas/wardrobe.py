@@ -24,6 +24,17 @@ class SaveToWardrobeRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
 
 
+class WardrobeGarmentUpdateRequest(BaseModel):
+    garment_type: str | None = Field(default=None, min_length=1, max_length=64)
+    cultural_category: str | None = Field(default=None, min_length=1, max_length=32)
+    pattern: str | None = Field(default=None, min_length=1, max_length=64)
+    style: str | None = Field(default=None, min_length=1, max_length=64)
+    formality: str | None = Field(default=None, min_length=1, max_length=64)
+    season: str | None = Field(default=None, min_length=1, max_length=64)
+    primary_fabric: str | None = Field(default=None, min_length=1, max_length=64)
+    notes: str | None = Field(default=None, max_length=500)
+
+
 class WardrobeGarmentResponse(BaseModel):
     id: str
     wardrobe_id: str | None

@@ -121,6 +121,20 @@ services:
       - ../backend:/app/backend
       - ../ml:/app/ml
 
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+      args:
+        VITE_ALLOW_DEV_AUTH: "true"
+    container_name: drapeai-web
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    volumes:
+      - ./nginx/drapeai.conf:/etc/nginx/conf.d/default.conf:ro
+
 volumes:
   pgdata:
   miniodata:
