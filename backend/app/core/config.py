@@ -131,6 +131,8 @@ class Settings(BaseSettings):
         elif self.auth_provider == "supabase":
             if not (self.supabase_jwks_url or self.supabase_jwt_secret):
                 errors.append("SUPABASE_JWKS_URL or SUPABASE_JWT_SECRET must be set for supabase auth")
+            if self.supabase_jwks_url and not self.supabase_jwks_url.lower().startswith("https://"):
+                errors.append("SUPABASE_JWKS_URL must use https:// in staging/production")
             if self.supabase_jwt_secret and len(self.supabase_jwt_secret) < 32:
                 errors.append("SUPABASE_JWT_SECRET must be at least 32 characters")
             if not self.supabase_issuer:

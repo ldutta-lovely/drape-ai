@@ -35,6 +35,14 @@ def _parse_int_claim(decoded: dict[str, Any], key: str) -> int | None:
         return None
 
 
+def _is_falsy_claim(value: Any) -> bool:
+    if value is False or value == 0:
+        return True
+    if isinstance(value, str) and value.strip().lower() in {"false", "0", "no"}:
+        return True
+    return False
+
+
 def issue_dev_jwt(email: str, display_name: str, settings: Settings) -> str:
     """Issue a short-lived development JWT bound to the dev email subject."""
     if not settings.is_dev_auth_enabled:
@@ -143,7 +151,7 @@ class UnifiedJWTVerifier(AuthVerifier):
             raise DrapeAIError("UNAUTHORIZED", "Supabase token missing sub claim.", status.HTTP_401_UNAUTHORIZED)
         meta = decoded.get("user_metadata")
         meta_dict = meta if isinstance(meta, dict) else {}
-        if decoded.get("email_verified") is False or meta_dict.get("email_verified") is False:
+        if _is_falsy_claim(decoded.get("email_verified")) or _is_falsy_claim(meta_dict.get("email_verified")):
             raise DrapeAIError("UNAUTHORIZED", "Email address is not verified.", status.HTTP_401_UNAUTHORIZED)
         return self._build_claims(
             decoded,
@@ -173,7 +181,7 @@ class UnifiedJWTVerifier(AuthVerifier):
         sub = str(decoded.get("sub") or decoded.get("user_id") or "")
         if not sub:
             raise DrapeAIError("UNAUTHORIZED", "Firebase token missing sub claim.", status.HTTP_401_UNAUTHORIZED)
-        if decoded.get("email_verified") is False:
+        if _is_falsy_claim(decoded.get("email_verified")):
             raise DrapeAIError("UNAUTHORIZED", "Email address is not verified.", status.HTTP_401_UNAUTHORIZED)
         return self._build_claims(
             decoded,

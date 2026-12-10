@@ -63,9 +63,9 @@ def _cached_rate_limiter(redis_url: str) -> SlidingWindowRateLimiter:
     return SlidingWindowRateLimiter(redis_url=redis_url)
 
 
-@lru_cache(maxsize=1)
-def _cached_auth_state_store(redis_url: str) -> AuthStateStore:
-    return AuthStateStore(redis_url=redis_url)
+@lru_cache(maxsize=4)
+def _cached_auth_state_store(redis_url: str, fail_closed: bool) -> AuthStateStore:
+    return AuthStateStore(redis_url=redis_url, fail_closed=fail_closed)
 
 
 @lru_cache(maxsize=1)
@@ -77,8 +77,12 @@ def get_rate_limiter(settings: Settings = Depends(get_settings)) -> SlidingWindo
     return _cached_rate_limiter(settings.redis_url)
 
 
+def _should_fail_closed_auth_state(settings: Settings) -> bool:
+    return settings.environment in {"staging", "production"} and settings.task_execution_mode == "celery"
+
+
 def get_auth_state_store(settings: Settings = Depends(get_settings)) -> AuthStateStore:
-    return _cached_auth_state_store(settings.redis_url)
+    return _cached_auth_state_store(settings.redis_url, _should_fail_closed_auth_state(settings))
 
 
 def _is_trusted_proxy(ip_str: str, trusted_entries: list[str]) -> bool:
@@ -131,7 +135,7 @@ async def verify_active_token_claims(
 ) -> AuthClaims:
     """Verify JWT signature/claims and ensure neither token nor deleted subject was revoked."""
     claims = UnifiedJWTVerifier(settings).verify_token(token)
-    state = auth_state or _cached_auth_state_store(settings.redis_url)
+    state = auth_state or _cached_auth_state_store(settings.redis_url, _should_fail_closed_auth_state(settings))
     if await state.is_token_revoked(token):
         raise DrapeAIError("UNAUTHORIZED", "Token has been revoked.", status.HTTP_401_UNAUTHORIZED)
     if await state.is_user_revoked(claims.external_auth_id, claims.issued_at):
@@ -212,7 +216,7 @@ async def authenticate_ws_user(
     auth_state: AuthStateStore | None = None,
 ) -> User:
     """Authenticate a WebSocket scan subscriber via single-use ticket or Authorization header."""
-    state = auth_state or _cached_auth_state_store(settings.redis_url)
+    state = auth_state or _cached_auth_state_store(settings.redis_url, _should_fail_closed_auth_state(settings))
     if ticket:
         user_id = await state.consume_ws_ticket(ticket, scan_id)
         if not user_id:
@@ -264,8 +268,7 @@ async def _enforce_user_rate_limit(
     limiter: SlidingWindowRateLimiter,
     settings: Settings,
 ) -> None:
-    client_ip = get_client_ip(request, settings)
-    await limiter.check(f"rl:{scope}:{user.id}:{client_ip}", limit=limit, window_seconds=60)
+    await limiter.check(f"rl:{scope}:{user.id}", limit=limit, window_seconds=60)
 
 
 async def enforce_scan_rate_limit(

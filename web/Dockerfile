@@ -22,8 +22,10 @@ RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
 
-RUN rm -f /etc/nginx/conf.d/default.conf
-COPY --from=builder /app/dist /usr/share/nginx/html
+RUN rm -f /etc/nginx/conf.d/default.conf && \
+    chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx/conf.d
+COPY --from=builder --chown=nginx:nginx /app/dist /usr/share/nginx/html
 
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+USER nginx
+EXPOSE 8080
+CMD ["nginx", "-g", "pid /tmp/nginx.pid; daemon off;"]

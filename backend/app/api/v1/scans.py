@@ -30,9 +30,11 @@ from app.api.deps import (
     enforce_scan_rate_limit,
     enforce_write_rate_limit,
     get_analytics,
+    get_auth_state_store,
     get_current_user,
     get_storage,
 )
+from app.core.auth_state import AuthStateStore
 from app.core.config import Settings, get_settings
 from app.core.exceptions import DrapeAIError
 from app.core.observability import AnalyticsClient
@@ -63,12 +65,12 @@ async def create_scan(
     primary_image: UploadFile = File(...),
     macro_image: UploadFile | None = File(default=None),
     label_image: UploadFile | None = File(default=None),
-    occasion: str | None = Form(default=None),
-    season: str | None = Form(default=None),
-    weather: str | None = Form(default=None),
-    notes: str | None = Form(default=None),
+    occasion: str | None = Form(default=None, max_length=64),
+    season: str | None = Form(default=None, max_length=64),
+    weather: str | None = Form(default=None, max_length=64),
+    notes: str | None = Form(default=None, max_length=500),
     save_to_wardrobe: bool = Form(default=False),
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
@@ -164,42 +166,47 @@ async def get_scan(
     return build_scan_response(scan, storage, settings)
 
 
-@router.get("/{scan_id}/events")
+@router.get("/{scan_id}/events", dependencies=[Depends(enforce_read_rate_limit)])
 async def stream_scan_events(
     scan_id: str,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
     storage: StorageBackend = Depends(get_storage),
+    auth_state: AuthStateStore = Depends(get_auth_state_store),
 ) -> StreamingResponse:
     # Verify scan exists & belongs to user before opening SSE stream
     _ = await get_user_scan_or_404(session, scan_id, user.id)
+    await auth_state.acquire_stream_slot(user.id)
     session_factory = get_async_session_factory()
 
     async def event_stream() -> AsyncIterator[str]:
         last_status: str | None = None
-        for _tick in range(150):  # up to ~30s
-            async with session_factory() as poll_session:
-                stmt = (
-                    select(Scan)
-                    .options(selectinload(Scan.garment), selectinload(Scan.outfits))
-                    .where(Scan.id == scan_id, Scan.user_id == user.id)
-                )
-                scan = (await poll_session.execute(stmt)).scalar_one_or_none()
+        try:
+            for _tick in range(150):  # up to ~30s
+                async with session_factory() as poll_session:
+                    stmt = (
+                        select(Scan)
+                        .options(selectinload(Scan.garment), selectinload(Scan.outfits))
+                        .where(Scan.id == scan_id, Scan.user_id == user.id)
+                    )
+                    scan = (await poll_session.execute(stmt)).scalar_one_or_none()
 
-            if scan is None:
-                yield f"event: error\ndata: {json.dumps({'code': 'SCAN_NOT_FOUND'})}\n\n"
-                return
+                if scan is None:
+                    yield f"event: error\ndata: {json.dumps({'code': 'SCAN_NOT_FOUND'})}\n\n"
+                    return
 
-            if scan.status != last_status or scan.status in {"completed", "failed"}:
-                last_status = scan.status
-                payload = build_scan_response(scan, storage, settings).model_dump(mode="json")
-                yield f"event: scan_update\ndata: {json.dumps(payload)}\n\n"
+                if scan.status != last_status or scan.status in {"completed", "failed"}:
+                    last_status = scan.status
+                    payload = build_scan_response(scan, storage, settings).model_dump(mode="json")
+                    yield f"event: scan_update\ndata: {json.dumps(payload)}\n\n"
 
-            if scan.status in {"completed", "failed"}:
-                return
+                if scan.status in {"completed", "failed"}:
+                    return
 
-            await asyncio.sleep(0.2)
+                await asyncio.sleep(0.2)
+        finally:
+            await auth_state.release_stream_slot(user.id)
 
     return StreamingResponse(
         event_stream(),
@@ -214,6 +221,7 @@ async def websocket_scan_updates(
     scan_id: str,
     settings: Settings = Depends(get_settings),
     storage: StorageBackend = Depends(get_storage),
+    auth_state: AuthStateStore = Depends(get_auth_state_store),
 ) -> None:
     try:
         session_factory = get_async_session_factory()
@@ -224,10 +232,17 @@ async def websocket_scan_updates(
                 authorization=websocket.headers.get("authorization"),
                 session=auth_session,
                 settings=settings,
+                auth_state=auth_state,
             )
             _ = await get_user_scan_or_404(auth_session, scan_id, user.id)
     except DrapeAIError:
         await websocket.close(code=4401)
+        return
+
+    try:
+        await auth_state.acquire_stream_slot(user.id)
+    except DrapeAIError:
+        await websocket.close(code=4429)
         return
 
     await websocket.accept()
@@ -259,6 +274,8 @@ async def websocket_scan_updates(
             await asyncio.sleep(0.2)
     except WebSocketDisconnect:
         return
+    finally:
+        await auth_state.release_stream_slot(user.id)
 
 
 @router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(enforce_write_rate_limit)])

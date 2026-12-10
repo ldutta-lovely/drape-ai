@@ -9,6 +9,9 @@ import secrets
 import time
 from typing import Any
 
+from fastapi import status
+
+from app.core.exceptions import DrapeAIError
 from app.core.redis_client import AsyncRedisManager
 
 
@@ -20,16 +23,40 @@ def hash_token(token: str) -> str:
 class AuthStateStore:
     """Manage token revocations, deleted-account windows, and single-use WebSocket tickets."""
 
-    def __init__(self, redis_url: str, *, redis_cooldown_seconds: float = 30.0) -> None:
+    def __init__(
+        self,
+        redis_url: str,
+        *,
+        redis_cooldown_seconds: float = 30.0,
+        fail_closed: bool = False,
+    ) -> None:
         self._redis_url = redis_url
+        self._fail_closed = fail_closed
         self._redis_mgr = AsyncRedisManager(redis_url, cooldown_seconds=redis_cooldown_seconds)
         self._lock = asyncio.Lock()
         self._revoked_tokens: dict[str, float] = {}
         self._revoked_users: dict[str, tuple[int, float]] = {}
         self._ws_tickets: dict[str, tuple[str, str, float]] = {}
+        self._stream_counts: dict[str, int] = {}
 
     async def _get_redis(self) -> Any | None:
-        return await self._redis_mgr.get_client()
+        client = await self._redis_mgr.get_client()
+        if client is None and self._fail_closed:
+            raise DrapeAIError(
+                "AUTH_BACKEND_UNAVAILABLE",
+                "Distributed auth state store is unavailable.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return client
+
+    def _handle_redis_failure(self) -> None:
+        self._redis_mgr.mark_failure()
+        if self._fail_closed:
+            raise DrapeAIError(
+                "AUTH_BACKEND_UNAVAILABLE",
+                "Distributed auth state store operation failed.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
     def _prune_memory(self, now: float) -> None:
         self._revoked_tokens = {k: exp for k, exp in self._revoked_tokens.items() if exp > now}
@@ -46,7 +73,7 @@ class AuthStateStore:
                 await redis.set(key, "1", ex=ttl)
                 return
             except Exception:
-                self._redis_mgr.mark_failure()
+                self._handle_redis_failure()
 
         now = time.time()
         async with self._lock:
@@ -61,7 +88,7 @@ class AuthStateStore:
             try:
                 return bool(await redis.exists(key))
             except Exception:
-                self._redis_mgr.mark_failure()
+                self._handle_redis_failure()
 
         now = time.time()
         async with self._lock:
@@ -85,7 +112,7 @@ class AuthStateStore:
                 await redis.set(key, str(cutoff), ex=ttl)
                 return
             except Exception:
-                self._redis_mgr.mark_failure()
+                self._handle_redis_failure()
 
         now = time.time()
         async with self._lock:
@@ -105,8 +132,8 @@ class AuthStateStore:
                 if raw is not None:
                     cutoff = int(raw)
             except Exception:
-                self._redis_mgr.mark_failure()
                 cutoff = None
+                self._handle_redis_failure()
 
         if cutoff is None:
             now = time.time()
@@ -132,7 +159,7 @@ class AuthStateStore:
                 await redis.set(key, payload, ex=ttl)
                 return ticket
             except Exception:
-                self._redis_mgr.mark_failure()
+                self._handle_redis_failure()
 
         now = time.time()
         async with self._lock:
@@ -156,7 +183,7 @@ class AuthStateStore:
                     return None
                 return str(data["user_id"])
             except Exception:
-                self._redis_mgr.mark_failure()
+                self._handle_redis_failure()
 
         now = time.time()
         async with self._lock:
@@ -169,9 +196,61 @@ class AuthStateStore:
                 return None
             return user_id
 
+    async def acquire_stream_slot(self, user_id: str, max_concurrent: int = 6) -> None:
+        """Enforce a per-user cap on concurrent SSE/WebSocket scan streams."""
+        key = f"auth:streams:{user_id}"
+        redis = await self._redis_mgr.get_client()
+        if redis is not None:
+            try:
+                count = int(await redis.incr(key))
+                await redis.expire(key, 60)
+                if count > max_concurrent:
+                    await redis.decr(key)
+                    raise DrapeAIError(
+                        "TOO_MANY_STREAMS",
+                        "Too many concurrent scan streams open; close unused connections first.",
+                        status.HTTP_429_TOO_MANY_REQUESTS,
+                    )
+                return
+            except DrapeAIError:
+                raise
+            except Exception:
+                self._redis_mgr.mark_failure()
+
+        async with self._lock:
+            current = self._stream_counts.get(user_id, 0)
+            if current >= max_concurrent:
+                raise DrapeAIError(
+                    "TOO_MANY_STREAMS",
+                    "Too many concurrent scan streams open; close unused connections first.",
+                    status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+            self._stream_counts[user_id] = current + 1
+
+    async def release_stream_slot(self, user_id: str) -> None:
+        """Release a previously acquired SSE/WebSocket scan stream slot."""
+        key = f"auth:streams:{user_id}"
+        redis = await self._redis_mgr.get_client()
+        if redis is not None:
+            try:
+                remaining = int(await redis.decr(key))
+                if remaining <= 0:
+                    await redis.delete(key)
+                return
+            except Exception:
+                self._redis_mgr.mark_failure()
+
+        async with self._lock:
+            current = self._stream_counts.get(user_id, 0)
+            if current <= 1:
+                self._stream_counts.pop(user_id, None)
+            else:
+                self._stream_counts[user_id] = current - 1
+
     def reset(self) -> None:
         """Clear in-memory auth state and Redis cooldown (used in isolated tests)."""
         self._revoked_tokens.clear()
         self._revoked_users.clear()
         self._ws_tickets.clear()
+        self._stream_counts.clear()
         self._redis_mgr.reset()

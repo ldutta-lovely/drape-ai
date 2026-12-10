@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ConsentRequest(BaseModel):
@@ -37,6 +38,30 @@ class ProfileUpdateRequest(BaseModel):
     region: str | None = Field(default=None, max_length=16)
     climate_zone: str | None = Field(default=None, max_length=64)
     style_prefs: dict[str, Any] | None = None
+
+    @field_validator("style_prefs")
+    @classmethod
+    def _validate_style_prefs(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        if len(value) > 32:
+            raise ValueError("style_prefs may contain at most 32 keys.")
+        for k, v in value.items():
+            if not isinstance(k, str) or len(k) > 64:
+                raise ValueError("style_prefs keys must be strings of at most 64 characters.")
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                if isinstance(v, str) and len(v) > 256:
+                    raise ValueError("style_prefs string values must be at most 256 characters.")
+            elif isinstance(v, list) and len(v) <= 20 and all(
+                isinstance(item, (str, int, float, bool)) and (not isinstance(item, str) or len(item) <= 64)
+                for item in v
+            ):
+                continue
+            else:
+                raise ValueError("style_prefs values must be scalars or flat primitive lists (<= 20 items).")
+        if len(json.dumps(value, separators=(",", ":"))) > 8192:
+            raise ValueError("style_prefs serialized payload exceeds 8192 bytes.")
+        return value
 
 
 class ProfileResponse(BaseModel):

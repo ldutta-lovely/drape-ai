@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-import json
+import logging
 from typing import Any
 
 import httpx
@@ -17,8 +17,11 @@ from app.providers.llm.base import (
     LLMDeepOutput,
     LLMFastOutput,
     LLMProvider,
+    build_vlm_context_payload,
     parse_json_payload,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ClaudeLLMProvider(LLMProvider):
@@ -54,9 +57,10 @@ class ClaudeLLMProvider(LLMProvider):
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
             resp = await client.post(url, headers=headers, json=payload)
         if resp.status_code >= 400:
+            logger.warning("Claude API upstream failure status=%s body=%s", resp.status_code, resp.text[:300])
             raise DrapeAIError(
                 code="LLM_PROVIDER_ERROR",
-                message=f"Claude API error ({resp.status_code}): {resp.text[:300]}",
+                message=f"Claude API request failed with upstream status {resp.status_code}.",
                 status_code=status.HTTP_502_BAD_GATEWAY,
             )
         data = resp.json()
@@ -82,7 +86,7 @@ class ClaudeLLMProvider(LLMProvider):
     ) -> LLMFastOutput:
         content = [
             self._image_block(primary_image_bytes, mime_type),
-            {"type": "text", "text": f"Context: {json.dumps(context or {})}"},
+            {"type": "text", "text": build_vlm_context_payload(context=context)},
         ]
         parsed = await self._call_claude(self.fast_model, content, FAST_SYSTEM_PROMPT)
         parsed["provider"] = self.provider_name
@@ -110,13 +114,11 @@ class ClaudeLLMProvider(LLMProvider):
         content.append(
             {
                 "type": "text",
-                "text": json.dumps(
-                    {
-                        "fast_output": fast_output.model_dump(),
-                        "ocr_data": ocr_data,
-                        "context": context or {},
-                        "macro_provided": macro_image_bytes is not None,
-                    }
+                "text": build_vlm_context_payload(
+                    context=context,
+                    fast_output=fast_output,
+                    ocr_data=ocr_data,
+                    macro_provided=macro_image_bytes is not None,
                 ),
             }
         )

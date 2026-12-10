@@ -125,6 +125,9 @@ async def test_dev_token_disabled_in_production(tmp_path: Path) -> None:
         assert resp.headers.get("Strict-Transport-Security") is not None
         assert resp.headers.get("Cache-Control") == "no-store"
 
+        openapi_resp = await ac.get("/v1/openapi.json")
+        assert openapi_resp.status_code == 404
+
 
 def test_production_settings_fail_closed(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="AUTH_PROVIDER='dev'"):
@@ -163,6 +166,17 @@ def test_production_settings_fail_closed(tmp_path: Path) -> None:
             auth_provider="firebase",
             firebase_project_id="drapeai-prod",
             cors_origins=["*"],
+            local_signed_url_secret="prod-local-url-signing-secret-32chars!",
+        )
+
+    with pytest.raises(ValidationError, match="https://"):
+        Settings(
+            environment="production",
+            allow_dev_auth=False,
+            auth_provider="supabase",
+            supabase_jwks_url="http://example.supabase.co/auth/v1/.well-known/jwks.json",
+            supabase_issuer="https://example.supabase.co/auth/v1",
+            supabase_audience="authenticated",
             local_signed_url_secret="prod-local-url-signing-secret-32chars!",
         )
 
@@ -222,6 +236,20 @@ def test_jwt_verifier_enforces_exp_audience_and_email_verified() -> None:
     )
     with pytest.raises(DrapeAIError, match="not verified"):
         verifier.verify_token(unverified_email)
+
+    unverified_str = jwt.encode(
+        {
+            "sub": "u1",
+            "aud": "authenticated",
+            "email": "a@b.com",
+            "email_verified": "false",
+            "exp": int((datetime.now(timezone.utc) + timedelta(minutes=5)).timestamp()),
+        },
+        secret,
+        algorithm="HS256",
+    )
+    with pytest.raises(DrapeAIError, match="not verified"):
+        verifier.verify_token(unverified_str)
 
 
 async def test_logout_revokes_token(client: AsyncClient) -> None:
@@ -498,3 +526,14 @@ def test_websocket_live_ticket_and_rejects_query_jwt(tmp_path: Path) -> None:
             with tc.websocket_connect(f"/v1/ws/scans/{scan_id}?token={jwt_tok}"):
                 pass
         assert query_jwt_exc.value.code == 4401
+
+
+async def test_auth_state_fail_closed_in_distributed_mode() -> None:
+    from app.core.auth_state import AuthStateStore
+
+    store = AuthStateStore("redis://127.0.0.1:6399/0", fail_closed=True)
+    with patch.object(store._redis_mgr, "get_client", AsyncMock(return_value=None)):
+        with pytest.raises(DrapeAIError, match="unavailable"):
+            await store.revoke_token("tok-1", ttl_seconds=60)
+        with pytest.raises(DrapeAIError, match="unavailable"):
+            await store.is_token_revoked("tok-1")
