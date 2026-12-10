@@ -14,6 +14,7 @@ import {
 import { ClosetAnalyticsStrip } from '../components/ClosetAnalyticsStrip';
 import { ConfidenceBadge } from '../components/ConfidenceBadge';
 import { OutfitCard } from '../components/OutfitCard';
+import { ScrollRevealSection } from '../components/ScrollRevealSection';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { drapeApi, DrapeApiError, resolveMediaUrl } from '../lib/api';
@@ -338,13 +339,13 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {garments.map((g) => {
+          {garments.map((g, idx) => {
             const imgUrl = resolveMediaUrl(g.image_urls.primary);
             return (
-              <article
-                key={g.id}
-                className="flex flex-col overflow-hidden rounded-2xl border border-[#DFD4C2] bg-white shadow-xs transition hover:border-[#B85D3B]/40"
-              >
+              <ScrollRevealSection key={g.id} delayMs={Math.min(idx * 50, 250)} className="h-full">
+                <article
+                  className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#DFD4C2] bg-white shadow-xs transition hover:border-[#B85D3B]/40"
+                >
                 <div className="swatch-card m-2.5 h-48 overflow-hidden p-2">
                   {imgUrl ? (
                     <img
@@ -524,6 +525,7 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
                   </div>
                 </div>
               </article>
+              </ScrollRevealSection>
             );
           })}
         </div>

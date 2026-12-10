@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScanResponse, WardrobeGarmentResponse } from '../types/api';
 import { ClosetAnalyticsStrip, computeClosetSummary } from './ClosetAnalyticsStrip';
+import { QualityRing } from './QualityRing';
 import { RadarChart } from './RadarChart';
 import { ScanResultsView } from './ScanResultsView';
 
@@ -200,9 +201,139 @@ describe('Atelier frontend features (RadarChart, ClosetAnalyticsStrip, ScanResul
     );
 
     expect(screen.getByLabelText('Foreground isolation swatch check')).toBeTruthy();
+    expect(screen.getByLabelText('Collapsing garment header')).toBeTruthy();
+    expect(screen.getByLabelText('Scroll-driven weave and texture zoom')).toBeTruthy();
+    expect(screen.getByRole('img', { name: /Overall estimated quality 4\.1 out of 5\.0/i })).toBeTruthy();
+
     const slider = screen.getByLabelText('Segmentation mask wipe percentage') as HTMLInputElement;
     fireEvent.change(slider, { target: { value: '75' } });
     expect(screen.getByText('75%')).toBeTruthy();
     expect(screen.getByRole('img', { name: /8-Axis Textile Fingerprint/i })).toBeTruthy();
+  });
+
+  it('animates QualityRing count-up and scroll-driven macro zoom progress on window scroll', () => {
+    const { rerender } = render(<QualityRing score={4.5} progress={0.5} />);
+    expect(screen.getByText('2.3')).toBeTruthy();
+    rerender(<QualityRing score={4.5} progress={1} />);
+    expect(screen.getByText('4.5')).toBeTruthy();
+
+    let nextNow = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => nextNow);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      nextNow += 700;
+      cb(nextNow);
+      return 1;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const metric = (score: number, label: string) => ({
+      score,
+      label,
+      confidence: 0.9,
+      notes: 'Crisp weave.',
+    });
+
+    const scan: ScanResponse = {
+      scan_id: 'scan-scroll',
+      garment_id: 'g-scroll',
+      status: 'completed',
+      idempotent_replay: false,
+      exif_stripped: true,
+      image_urls: {
+        primary: '/v1/media/signed/p.jpg?expires=1&sig=a',
+        macro: '/v1/media/signed/m.jpg?expires=1&sig=b',
+        label: null,
+        segmentation_mask: null,
+      },
+      context: {},
+      timings_ms: {},
+      fast_result: null,
+      deep_result: {
+        garment_id: 'g-scroll',
+        garment_type: 'saree',
+        cultural_category: 'south_asian',
+        colors: [],
+        pattern: 'jamdani_motif',
+        style: 'heritage',
+        formality: 'festive',
+        season: 'summer',
+        fabric: {
+          primary_fabric: 'jamdani',
+          blend: [],
+          texture_notes: 'Fine muslin.',
+          confidence: 0.9,
+          confidence_band: 'high',
+          ocr_fused: false,
+          is_estimated: true,
+          disclaimer: 'Estimated.',
+        },
+        label_data: null,
+        quality: {
+          weave_density: metric(4.6, 'Tight weave'),
+          pilling: metric(4.4, 'Low'),
+          stitching: metric(4.5, 'Fine'),
+          drape: metric(4.8, 'Fluid'),
+          sheen: metric(4.2, 'Subtle luster'),
+          wrinkle_tendency: metric(3.8, 'Low crease'),
+          durability: metric(4.3, 'Strong'),
+          expected_wash_life: metric(4.2, '60 cycles'),
+          overall_score: 4.5,
+          confidence: 0.88,
+          confidence_band: 'high',
+          macro_used: true,
+          is_estimated: true,
+          caveats: [],
+        },
+        care_guidance: {
+          washing: 'Cold hand wash',
+          drying: 'Shade dry',
+          ironing: 'Low heat',
+          storage: 'Muslin wrap',
+          special_warnings: [],
+          fabric_basis: 'jamdani',
+        },
+        segmentation_bbox: [],
+        segmentation_mask_url: null,
+        provider: 'mock',
+        is_estimated: true,
+      },
+      outfits: [],
+      error_message: null,
+      created_at: '2026-12-08T00:00:00Z',
+      updated_at: '2026-12-08T00:00:00Z',
+    };
+
+    render(
+      <ScanResultsView
+        scan={scan}
+        isSavedToWardrobe={false}
+        isSavingWardrobe={false}
+        onSaveToWardrobe={async () => {}}
+        onDeleteScan={async () => {}}
+        onOutfitFeedback={async () => {}}
+      />,
+    );
+
+    const macroSection = screen.getByLabelText('Scroll-driven weave and texture zoom');
+    vi.spyOn(macroSection, 'getBoundingClientRect').mockReturnValue({
+      top: -120,
+      bottom: 340,
+      left: 0,
+      right: 600,
+      width: 600,
+      height: 460,
+      x: 0,
+      y: -120,
+      toJSON: () => ({}),
+    });
+
+    Object.defineProperty(window, 'scrollY', { value: 240, configurable: true });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+
+    // At ~2.6x scroll travel, zoom exceeds 2.00x and reveals 80% callout
+    expect(screen.getByText(/2\.\d{2}×/)).toBeTruthy();
+    expect(screen.getByText('80% · Durability & Care')).toBeTruthy();
   });
 });

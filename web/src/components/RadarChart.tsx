@@ -14,6 +14,7 @@ interface RadarChartProps {
   title: string;
   axes: RadarAxis[];
   overallConfidence?: number;
+  revealProgress?: number;
   size?: number;
   accentColor?: string;
 }
@@ -29,6 +30,7 @@ export function RadarChart({
   title,
   axes,
   overallConfidence,
+  revealProgress = 1,
   size = 248,
   accentColor = '#3D4D9A',
 }: RadarChartProps) {
@@ -51,9 +53,10 @@ export function RadarChart({
       ? Math.max(0.4, (0.75 - overallConfidence) * 4)
       : 0;
 
+  const clampedReveal = Math.max(0.05, Math.min(1, revealProgress));
   const vertices = axes.map((axis, idx) => {
     const maxVal = axis.maxValue ?? 5;
-    const norm = Math.max(0, Math.min(1, axis.value / maxVal));
+    const norm = Math.max(0, Math.min(1, axis.value / maxVal)) * clampedReveal;
     const angle = startAngle + idx * stepAngle;
     const pt = polarPoint(cx, cy, maxRadius * norm, angle);
     const labelPt = polarPoint(cx, cy, labelRadius, angle);

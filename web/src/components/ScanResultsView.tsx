@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -26,10 +26,19 @@ import {
   parseInputQuality,
   QUALITY_METRIC_LABELS,
 } from '../lib/format';
+import {
+  useEaseOutReveal,
+  useElementScrollProgress,
+  useInView,
+  usePrefersReducedMotion,
+  useWindowScrollCollapse,
+} from '../lib/useScrollMotion';
 import type { FeedbackAction, ScanResponse } from '../types/api';
 import { ConfidenceBadge } from './ConfidenceBadge';
 import { OutfitCard } from './OutfitCard';
+import { QualityRing } from './QualityRing';
 import { RadarChart, type RadarAxis } from './RadarChart';
+import { ScrollRevealSection } from './ScrollRevealSection';
 
 interface ScanResultsViewProps {
   scan: ScanResponse;
@@ -55,6 +64,14 @@ export function ScanResultsView({
   const [maskMode, setMaskMode] = useState<'split' | 'original' | 'mask'>('split');
   const [maskSplit, setMaskSplit] = useState(50);
 
+  const macroTrackRef = useRef<HTMLElement | null>(null);
+  const qualitySectionRef = useRef<HTMLElement | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
+  const collapseProgress = useWindowScrollCollapse(210);
+  const macroProgress = useElementScrollProgress(macroTrackRef);
+  const qualityInView = useInView(qualitySectionRef, 0.2);
+  const qualityReveal = useEaseOutReveal(qualityInView, 600);
+
   const fast = scan.fast_result;
   const deep = scan.deep_result;
   const inputQuality = parseInputQuality(scan.context);
@@ -62,17 +79,23 @@ export function ScanResultsView({
   const isProcessingDeep = scan.status === 'pending' || scan.status === 'fast_complete' || scan.status === 'deep_running';
 
   const primaryUrl = resolveMediaUrl(scan.image_urls.primary);
+  const macroUrl = resolveMediaUrl(scan.image_urls.macro);
+  const labelUrl = resolveMediaUrl(scan.image_urls.label);
   const maskUrl = resolveMediaUrl(scan.image_urls.segmentation_mask);
 
   const mediaSlots = [
     { label: 'Primary Garment', url: primaryUrl },
-    { label: 'Macro Weave', url: resolveMediaUrl(scan.image_urls.macro) },
-    { label: 'Care Label', url: resolveMediaUrl(scan.image_urls.label) },
+    { label: 'Macro Weave', url: macroUrl },
+    { label: 'Care Label', url: labelUrl },
     { label: 'Segmentation Mask', url: maskUrl },
   ].filter((item): item is { label: string; url: string } => Boolean(item.url));
 
   const displayColors = deep?.colors?.length ? deep.colors : fast?.colors || [];
   const effectiveSplit = maskMode === 'original' ? 0 : maskMode === 'mask' ? 100 : maskSplit;
+  const macroZoomScale = reducedMotion ? 1 : 1 + macroProgress * 1.6;
+  const zoomTargetUrl = macroUrl || primaryUrl;
+  const thumbPx = Math.round(52 - collapseProgress * 16);
+  const scorePillVisible = collapseProgress >= 0.6;
 
   const radarAxes: RadarAxis[] = deep
     ? QUALITY_METRIC_LABELS.map(({ key, title }) => {
@@ -91,6 +114,48 @@ export function ScanResultsView({
 
   return (
     <div className="space-y-5">
+      {/* Sticky collapsing garment summary bar */}
+      {(fast || deep) && (
+        <div
+          aria-label="Collapsing garment header"
+          className="sticky top-[62px] z-20 flex items-center justify-between gap-3 rounded-2xl border border-[#C9C6DD] bg-[#FAF7F2]/95 px-4 py-2.5 backdrop-blur-sm transition-all"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            {primaryUrl && (
+              <div
+                style={{ width: thumbPx, height: thumbPx }}
+                className="shrink-0 overflow-hidden rounded-xl border border-[#C9C6DD] bg-[#EAE3D5] transition-[width,height] duration-150"
+              >
+                <img src={primaryUrl} alt="" className="h-full w-full object-cover" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="font-editorial truncate text-lg leading-tight font-bold text-[#1B1F3B]">
+                {labelize(deep?.garment_type || fast?.garment_type || 'Garment')}
+              </p>
+              <p
+                style={{ opacity: deep ? Math.max(0.45, collapseProgress) : 0.7 }}
+                className="truncate text-xs font-medium text-[#3D4D9A] transition-opacity duration-200"
+              >
+                {deep ? `${labelize(deep.fabric.primary_fabric)} (est.)` : fast ? `${labelize(fast.rough_fabric)} · Reading the weave…` : ''}
+              </p>
+            </div>
+          </div>
+
+          {deep && (
+            <span
+              style={{
+                opacity: scorePillVisible ? 1 : 0,
+                transform: scorePillVisible ? 'translateY(0px)' : 'translateY(4px)',
+              }}
+              className="tabular-nums shrink-0 rounded-full border border-[#C9C6DD] bg-[#E9A93B] px-3 py-1 font-mono text-xs font-bold text-[#1B1F3B] transition-all duration-200"
+            >
+              {deep.quality.overall_score.toFixed(1)} / 5.0
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Header action bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFD4C2] bg-white px-5 py-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -507,23 +572,102 @@ export function ScanResultsView({
             <p className="mt-2 text-xs text-[#5C6577]">{deep.fabric.disclaimer}</p>
           </section>
 
-          {/* 8-Metric Quality Rubric */}
-          <section className="rounded-2xl border border-[#DFD4C2] bg-white p-6 shadow-xs">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold tracking-widest text-[#B85D3B] uppercase">
-                  Estimated Quality Rubric
-                </p>
-                <div className="mt-1 flex items-baseline gap-2.5">
-                  <h3 className="font-editorial text-2xl font-bold text-[#1E2D4C]">
-                    {deep.quality.overall_score.toFixed(1)} / 5.0
-                  </h3>
-                  {deep.quality.macro_used && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E5EFEA] px-2.5 py-0.5 text-[11px] font-semibold text-[#264D40]">
-                      <ScanSearch className="h-3 w-3" />
-                      Macro Close-Up Used
-                    </span>
-                  )}
+      {/* Scroll-driven macro weave zoom (1.0x -> 2.6x) with staged callouts */}
+      {deep && zoomTargetUrl && (
+        <section
+          ref={macroTrackRef}
+          aria-label="Scroll-driven weave and texture zoom"
+          className="relative min-h-[460px] rounded-[20px] border border-[#C9C6DD] bg-[#EAE3D5] p-5"
+        >
+          <div className="sticky top-28 grid gap-5 md:grid-cols-12 md:items-center">
+            <div className="md:col-span-7">
+              <div className="flex items-center justify-between gap-2 pb-2">
+                <span className="text-[11px] font-semibold tracking-[0.08em] text-[#3D4D9A] uppercase">
+                  {macroUrl ? 'Macro Weave Scroll Zoom' : 'Textile Surface Scroll Zoom'}
+                </span>
+                <span className="tabular-nums rounded-full border border-[#C9C6DD] bg-[#F4EFE6] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#1B1F3B]">
+                  {macroZoomScale.toFixed(2)}×
+                </span>
+              </div>
+              <div className="swatch-card h-64 overflow-hidden p-2">
+                <div className="h-full w-full overflow-hidden rounded-xl bg-[#F4EFE6]">
+                  <img
+                    src={zoomTargetUrl}
+                    alt={macroUrl ? 'Macro weave close-up' : 'Primary textile surface'}
+                    style={{
+                      transform: `scale(${macroZoomScale.toFixed(3)})`,
+                      transformOrigin: 'center center',
+                    }}
+                    className="h-full w-full object-cover will-change-transform"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 md:col-span-5">
+              <p className="text-xs font-semibold text-[#1B1F3B]">
+                Scroll through the weave to inspect thread density &amp; drape notes
+              </p>
+              {[
+                {
+                  threshold: 0.25,
+                  eyebrow: '25% · Weave Structure',
+                  body: `${labelize(deep.quality.weave_density.label)} (${deep.quality.weave_density.score.toFixed(1)}/5)`,
+                },
+                {
+                  threshold: 0.55,
+                  eyebrow: '55% · Fiber & Finish',
+                  body: `${labelize(deep.fabric.primary_fabric)} · ${labelize(deep.quality.sheen.label)}`,
+                },
+                {
+                  threshold: 0.8,
+                  eyebrow: '80% · Durability & Care',
+                  body: `${labelize(deep.quality.durability.label)} · ${deep.care_guidance.washing}`,
+                },
+              ].map((callout) => {
+                const visible = reducedMotion || macroProgress >= callout.threshold;
+                return (
+                  <div
+                    key={callout.eyebrow}
+                    style={{
+                      opacity: visible ? 1 : 0.25,
+                      transform: visible ? 'translateY(0px)' : 'translateY(8px)',
+                    }}
+                    className="rounded-xl border border-[#C9C6DD] bg-[#F4EFE6] px-3.5 py-2.5 transition-all duration-300"
+                  >
+                    <p className="text-[10px] font-bold tracking-[0.08em] text-[#3D4D9A] uppercase">
+                      {callout.eyebrow}
+                    </p>
+                    <p className="mt-0.5 text-xs font-medium text-[#1B1F3B]">{callout.body}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 8-Metric Quality Rubric */}
+      <ScrollRevealSection delayMs={80}>
+          <section ref={qualitySectionRef} className="rounded-2xl border border-[#DFD4C2] bg-white p-6 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4">
+                <QualityRing score={deep.quality.overall_score} progress={qualityReveal} />
+                <div>
+                  <p className="text-xs font-semibold tracking-widest text-[#B85D3B] uppercase">
+                    Estimated Quality Rubric
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+                    <h3 className="font-editorial tabular-nums text-2xl font-bold text-[#1E2D4C]">
+                      {deep.quality.overall_score.toFixed(1)} / 5.0
+                    </h3>
+                    {deep.quality.macro_used && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E5EFEA] px-2.5 py-0.5 text-[11px] font-semibold text-[#264D40]">
+                        <ScanSearch className="h-3 w-3" />
+                        Macro Close-Up Used
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <ConfidenceBadge
@@ -540,6 +684,7 @@ export function ScanResultsView({
                     title="8-Axis Textile Fingerprint"
                     axes={radarAxes}
                     overallConfidence={deep.quality.confidence}
+                    revealProgress={qualityReveal}
                   />
                 </div>
               )}
@@ -578,6 +723,7 @@ export function ScanResultsView({
               </div>
             )}
           </section>
+      </ScrollRevealSection>
 
           {/* Care Guidance */}
           <section className="rounded-2xl border border-[#DFD4C2] bg-white p-6 shadow-xs">
