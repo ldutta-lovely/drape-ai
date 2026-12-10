@@ -11,6 +11,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { ClosetAnalyticsStrip } from '../components/ClosetAnalyticsStrip';
 import { ConfidenceBadge } from '../components/ConfidenceBadge';
 import { OutfitCard } from '../components/OutfitCard';
 import { useToast } from '../components/Toast';
@@ -304,6 +305,11 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
         </section>
       )}
 
+      {/* Closet Textile & Palette Analytics */}
+      {!loading && garments.length > 0 && (
+        <ClosetAnalyticsStrip garments={garments} onFilterTerm={(term) => setQuery(term)} />
+      )}
+
       {/* Garment Grid */}
       {loading ? (
         <div className="flex items-center justify-center py-20 text-sm text-[#5C6577]">
@@ -339,19 +345,19 @@ export function WardrobePage({ onGarmentsSynced, onNavigateToScan }: WardrobePag
                 key={g.id}
                 className="flex flex-col overflow-hidden rounded-2xl border border-[#DFD4C2] bg-white shadow-xs transition hover:border-[#B85D3B]/40"
               >
-                <div className="relative h-48 bg-[#FAF7F2]">
+                <div className="swatch-card m-2.5 h-48 overflow-hidden p-2">
                   {imgUrl ? (
                     <img
                       src={imgUrl}
                       alt={labelize(g.garment_type)}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full rounded-xl object-cover"
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center text-[#5C6577]">
                       <Shirt className="h-10 w-10 opacity-40" />
                     </div>
                   )}
-                  <div className="absolute top-3 right-3">
+                  <div className="absolute top-3.5 right-3.5">
                     <ConfidenceBadge
                       confidence={g.fabric_confidence}
                       isEstimated={g.is_estimated}

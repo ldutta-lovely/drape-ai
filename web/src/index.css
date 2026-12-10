@@ -1,19 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ivory: #FAF7F2;
-  --color-sand: #EDE6DA;
+  --color-ivory: #F4EFE6;
+  --color-sand: #EAE3D5;
   --color-sand-deep: #DFD4C2;
-  --color-indigo: #1E2D4C;
-  --color-indigo-soft: #2D4068;
-  --color-terracotta: #B85D3B;
+  --color-indigo: #1B1F3B;
+  --color-indigo-soft: #3D4D9A;
+  --color-terracotta: #B5473A;
   --color-terracotta-soft: #F6E6DF;
-  --color-sage: #3E6B5C;
+  --color-marigold: #E9A93B;
+  --color-sage: #8FA58B;
   --color-sage-soft: #E5EFEA;
+  --color-mist: #C9C6DD;
   --color-ink-muted: #5C6577;
 
-  --font-display: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Fraunces", "Cormorant Garamond", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "DM Sans", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -29,10 +31,31 @@
   }
 }
 
-/* Subtle weave-inspired surface texture */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature editorial swatch card with inset dashed Mist stitch border */
+.swatch-card {
+  position: relative;
+  background-color: var(--color-sand);
+  border: 1px solid var(--color-mist);
+  border-radius: 20px;
+}
+
+.swatch-card::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed var(--color-mist);
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+/* Subtle weave-inspired surface texture (< 4% opacity) */
 .bg-atelier-grid {
   background-image:
-    radial-gradient(circle at 1px 1px, rgba(30, 45, 76, 0.06) 1px, transparent 0);
+    radial-gradient(circle at 1px 1px, rgba(27, 31, 59, 0.035) 1px, transparent 0);
   background-size: 22px 22px;
 }
 
@@ -45,7 +68,29 @@
   }
 }
 
+@keyframes atelier-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .animate-pulse-soft {
   animation: pulse-soft 1.8s ease-in-out infinite;
+}
+
+.atelier-reveal {
+  animation: atelier-rise 520ms cubic-bezier(0.33, 1, 0.68, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse-soft,
+  .atelier-reveal {
+    animation: none;
+  }
 }
 

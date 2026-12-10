@@ -314,7 +314,7 @@ describe('AuthScreen, ConsentGate, 401 expiry & ErrorBoundary', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Chanderi Silk/i)).toBeTruthy();
+      expect(screen.getAllByText(/Chanderi Silk/i).length).toBeGreaterThanOrEqual(2);
     });
   });
 });

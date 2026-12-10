@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -11,6 +12,7 @@ import {
   ScanSearch,
   ShieldCheck,
   Shirt,
+  SlidersHorizontal,
   Sparkles,
   Tag,
   Trash2,
@@ -27,6 +29,7 @@ import {
 import type { FeedbackAction, ScanResponse } from '../types/api';
 import { ConfidenceBadge } from './ConfidenceBadge';
 import { OutfitCard } from './OutfitCard';
+import { RadarChart, type RadarAxis } from './RadarChart';
 
 interface ScanResultsViewProps {
   scan: ScanResponse;
@@ -49,20 +52,42 @@ export function ScanResultsView({
   onOpenPhotoTips,
   onRetakePhoto,
 }: ScanResultsViewProps) {
+  const [maskMode, setMaskMode] = useState<'split' | 'original' | 'mask'>('split');
+  const [maskSplit, setMaskSplit] = useState(50);
+
   const fast = scan.fast_result;
   const deep = scan.deep_result;
   const inputQuality = parseInputQuality(scan.context);
   const showQualityWarning = Boolean(inputQuality && inputQuality.status !== 'pass');
   const isProcessingDeep = scan.status === 'pending' || scan.status === 'fast_complete' || scan.status === 'deep_running';
 
+  const primaryUrl = resolveMediaUrl(scan.image_urls.primary);
+  const maskUrl = resolveMediaUrl(scan.image_urls.segmentation_mask);
+
   const mediaSlots = [
-    { label: 'Primary Garment', url: resolveMediaUrl(scan.image_urls.primary) },
+    { label: 'Primary Garment', url: primaryUrl },
     { label: 'Macro Weave', url: resolveMediaUrl(scan.image_urls.macro) },
     { label: 'Care Label', url: resolveMediaUrl(scan.image_urls.label) },
-    { label: 'Segmentation Mask', url: resolveMediaUrl(scan.image_urls.segmentation_mask) },
+    { label: 'Segmentation Mask', url: maskUrl },
   ].filter((item): item is { label: string; url: string } => Boolean(item.url));
 
   const displayColors = deep?.colors?.length ? deep.colors : fast?.colors || [];
+  const effectiveSplit = maskMode === 'original' ? 0 : maskMode === 'mask' ? 100 : maskSplit;
+
+  const radarAxes: RadarAxis[] = deep
+    ? QUALITY_METRIC_LABELS.map(({ key, title }) => {
+        const m = deep.quality[key];
+        return {
+          key,
+          label: title,
+          shortLabel: title.split(' ')[0],
+          value: m.score,
+          maxValue: 5,
+          confidence: m.confidence,
+          detail: `${labelize(m.label)} — ${m.notes}`,
+        };
+      })
+    : [];
 
   return (
     <div className="space-y-5">
@@ -135,18 +160,104 @@ export function ScanResultsView({
         </div>
       </div>
 
-      {/* Private signed media preview strip */}
+      {/* Private signed media preview strip + Interactive Segmentation Wipe */}
+      {primaryUrl && maskUrl && (
+        <section className="swatch-card p-5" aria-label="Foreground isolation swatch check">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold tracking-[0.08em] text-[#3D4D9A] uppercase">
+                Foreground Isolation Check
+              </p>
+              <h3 className="font-editorial mt-0.5 text-xl font-semibold text-[#1B1F3B]">
+                Compare original frame &amp; segmented mask
+              </h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#C9C6DD] bg-[#F4EFE6] p-1">
+              {(
+                [
+                  { id: 'split', label: 'Split wipe' },
+                  { id: 'original', label: 'Original' },
+                  { id: 'mask', label: 'Mask' },
+                ] as const
+              ).map((modeOption) => (
+                <button
+                  key={modeOption.id}
+                  type="button"
+                  onClick={() => setMaskMode(modeOption.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    maskMode === modeOption.id
+                      ? 'bg-[#E9A93B] text-[#1B1F3B]'
+                      : 'text-[#5C6577] hover:text-[#1B1F3B]'
+                  }`}
+                >
+                  {modeOption.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-4 md:grid-cols-12 md:items-center">
+            <div className="relative h-64 overflow-hidden rounded-2xl border border-[#C9C6DD] bg-[#F4EFE6] md:col-span-7">
+              <img
+                src={primaryUrl}
+                alt="Original garment frame"
+                className="h-full w-full object-contain"
+              />
+              <img
+                src={maskUrl}
+                alt="Segmented foreground mask"
+                style={{ clipPath: `inset(0 ${100 - effectiveSplit}% 0 0)` }}
+                className="pointer-events-none absolute inset-0 h-full w-full bg-[#1B1F3B]/80 object-contain opacity-90"
+              />
+              {maskMode === 'split' && (
+                <div
+                  aria-hidden="true"
+                  style={{ left: `${effectiveSplit}%` }}
+                  className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#E9A93B]"
+                />
+              )}
+            </div>
+
+            <div className="space-y-3 md:col-span-5">
+              {maskMode === 'split' && (
+                <label className="block rounded-xl border border-[#C9C6DD] bg-[#F4EFE6] p-3 text-xs">
+                  <span className="flex items-center justify-between font-semibold text-[#1B1F3B]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-[#3D4D9A]" />
+                      Mask wipe position
+                    </span>
+                    <span className="tabular-nums font-mono">{effectiveSplit}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={maskSplit}
+                    aria-label="Segmentation mask wipe percentage"
+                    onChange={(e) => setMaskSplit(Number(e.target.value))}
+                    className="mt-2 w-full accent-[#1B1F3B]"
+                  />
+                </label>
+              )}
+              <p className="text-xs leading-relaxed text-[#5C6577]">
+                Color swatches and weave embeddings are extracted inside the foreground mask to avoid background wall or floor bias.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       {mediaSlots.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {mediaSlots.map((slot) => (
             <figure
               key={slot.label}
-              className="overflow-hidden rounded-2xl border border-[#EDE6DA] bg-white p-2 shadow-xs"
+              className="swatch-card overflow-hidden p-2.5"
             >
               <img
                 src={slot.url}
                 alt={slot.label}
-                className="h-32 w-full rounded-xl bg-[#FAF7F2] object-cover"
+                className="h-32 w-full rounded-xl bg-[#F4EFE6] object-cover"
               />
               <figcaption className="mt-1.5 px-1 text-[11px] font-semibold text-[#5C6577]">
                 {slot.label}
@@ -312,8 +423,7 @@ export function ScanResultsView({
           <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#B85D3B]" />
           <div>
             <p className="font-semibold">
-              Running DEEP pass — segmenting garment, fusing OCR care labels, scoring 8 quality
-              dimensions, and matching outfits...
+              Reading the weave… segmenting foreground, fusing care labels, and scoring 8 textile dimensions.
             </p>
             <p className="text-xs text-[#5C6577]">
               Results stream in automatically via WebSocket as soon as the worker finishes.
@@ -423,31 +533,43 @@ export function ScanResultsView({
               />
             </div>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              {QUALITY_METRIC_LABELS.map(({ key, title }) => {
-                const metric = deep.quality[key];
-                const widthPct = Math.max(0, Math.min(100, (metric.score / 5) * 100));
-                return (
-                  <div key={key} className="rounded-xl border border-[#EDE6DA] bg-[#FAF7F2]/60 p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#1E2D4C]">{title}</span>
-                      <span className="font-mono text-xs font-semibold text-[#B85D3B]">
-                        {metric.score.toFixed(1)}/5 · {formatConfidencePct(metric.confidence)}%
-                      </span>
+            <div className="mt-5 grid gap-5 lg:grid-cols-12 lg:items-start">
+              {radarAxes.length >= 3 && (
+                <div className="lg:col-span-5">
+                  <RadarChart
+                    title="8-Axis Textile Fingerprint"
+                    axes={radarAxes}
+                    overallConfidence={deep.quality.confidence}
+                  />
+                </div>
+              )}
+
+              <div className={`grid gap-3.5 sm:grid-cols-2 ${radarAxes.length >= 3 ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+                {QUALITY_METRIC_LABELS.map(({ key, title }) => {
+                  const metric = deep.quality[key];
+                  const widthPct = Math.max(0, Math.min(100, (metric.score / 5) * 100));
+                  return (
+                    <div key={key} className="rounded-xl border border-[#C9C6DD] bg-[#F4EFE6]/70 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#1B1F3B]">{title}</span>
+                        <span className="tabular-nums font-mono text-xs font-semibold text-[#3D4D9A]">
+                          {metric.score.toFixed(1)}/5 · {formatConfidencePct(metric.confidence)}%
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EAE3D5]">
+                        <div
+                          className="h-full rounded-full bg-[#1B1F3B] transition-all"
+                          style={{ width: `${widthPct}%` }}
+                        />
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-[#5C6577]">
+                        <span className="font-semibold text-[#1B1F3B]">{labelize(metric.label)}:</span>{' '}
+                        {metric.notes}
+                      </p>
                     </div>
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EDE6DA]">
-                      <div
-                        className="h-full rounded-full bg-[#1E2D4C] transition-all"
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-[#5C6577]">
-                      <span className="font-semibold text-[#1E2D4C]">{labelize(metric.label)}:</span>{' '}
-                      {metric.notes}
-                    </p>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
 
             {deep.quality.caveats.length > 0 && (
